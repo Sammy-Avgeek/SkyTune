@@ -6,3 +6,4 @@ dist/
 *.spec
 .pytest_cache/
 *.xwd
+source/wizard/payload/

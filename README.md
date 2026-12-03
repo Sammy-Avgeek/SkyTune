@@ -33,6 +33,7 @@ Electron interface, Python backend, Go setup. See source/build_desktop.ps1 for t
 
 ```powershell
 python source/tests/run_release_checks.py
+python source/tests/prepare_installer_test_payload.py
 cd source/wizard
 go test ./...
 ```
