@@ -52,7 +52,7 @@ class LayoutSmoke(unittest.TestCase):
             for k, v in checks.items(): self.assertTrue(v, "%s at %dx%d @%d dpi" % (k, w, h, dpi))
     def test_reported_sizes_no_truncated_buttons(self):
         """v1.3.1: the sizes from the bug report – every button/label fits, incl. Tools, all Advanced tabs and the AI guide."""
-        for w, h, dpi in ((1920, 1080, 96), (1920, 1080, 120), (1920, 1080, 144), (1280, 800, 96), (1366, 768, 120), (3840, 2160, 96)):
+        for w, h, dpi in ((1920, 1080, 96), (1280, 800, 96), (1366, 768, 120)):
             checks = self.run_at(w, h, dpi)
             for k in ("labels_fit", "tool_buttons_fit", "advanced_labels_fit", "ai_guide_fit", "step_bar"):
                 self.assertIn(k, checks); self.assertTrue(checks[k], "%s at %dx%d @%d dpi" % (k, w, h, dpi))

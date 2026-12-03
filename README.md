@@ -1,46 +1,42 @@
-# SkyTune 1.8.0
+# SkyTune 3.0.1
 
-SkyTune is a free, offline graphics tuner for Microsoft Flight Simulator 2020 and 2024 on PC. It reads your computer, shows every setting it would change, and asks before it writes. Every write keeps a backup.
+Graphics tuning, maintenance and repeatable flight testing for Microsoft Flight Simulator 2020 and 2024 on Windows x64. Created by **Sierra Originals**, powered by **Trimline Engine**.
 
-Download the app from the official Flightsim.to page: [SkyTune on flightsim.to](https://flightsim.to/addon/117307/sky-tune)
+[Download the Windows release](https://github.com/Sammy-Avgeek/SkyTune/releases/tag/v3.0.1) · [Flightsim.to listing](https://flightsim.to/addon/117307/sky-tune) · [SkyTune YouTube](https://www.youtube.com/channel/UChwInfAzg8ZircKuO2a22nA)
 
-It does not run on Xbox. Linux and Steam Deck are experimental, through Proton or Python.
+![SkyTune flight desk](screenshots/v3.0.1-flight-desk.png)
 
-![SkyTune 1.8.0](screenshots/30-free-main.png)
+## What changed
 
-## Features
+- Navy and teal flight desk with hardware facts, saved drafts and backup shortcuts.
+- Separate PC/VR graphics and display editing, explicit previews, backups and verified Undo.
+- Experimental NR model selection, model-dependent readiness checks and prepared-file checksum verification.
+- Twelve supported NR controls when present, named NR looks per simulator, and staged INT8/off starting points.
+- Mixed-case and UTF-16 renderer configurations, with previous recovery preserved after a denied write.
+- Tools & Help with recorder checks and five guided troubleshooting workflows.
 
-- Three steps: check the PC, pick what matters, then read the list and confirm.
-- Steam and Microsoft Store locations for MSFS 2020 and MSFS 2024, plus a custom folder you pick.
-- A backup before every write, a review note, and a checked restore.
-- Since last write, a sim-update check, and a read-only PC health line. SkyTune does not change Windows.
-- Creator setups for MSFS 2024 based on settings shown in EasyjetSimPilot's video. The creator has not endorsed SkyTune. https://youtu.be/Mq63dyne32g
-- Frame Hold, inspired by tools like AutoFPS. It works out terrain and object detail for a frame-rate target, with a minimum and maximum, and an optional altitude rule (less detail near the ground, more in cruise). MSFS does not publish a way to change those values during a flight, so Frame Hold does not write into the simulator's memory and does not change the sim while it is running. Close the sim and use Yes, write if you want the numbers saved.
-- Help inside the app, and an offline assistant. Optional AI uses your own key and is off by default.
+## Install
 
-![Help](screenshots/32-help.png)
+Extract the Windows ZIP and run SkyTuneSetup.exe. Read and accept the installer agreement if you agree, choose your shortcuts and install for your Windows user. The app, Go installer and Intel PresentMon recorder are included. The installer is unsigned. Settings, profiles, captures and recovery data use AppData.
 
-![Creator setup](screenshots/25-creator-preset.png)
+Select your simulator and close MSFS before confirming graphics or renderer changes. Read the proposed values, apply selected changes, then restart the simulator to check the result.
 
-## Build from source
+## Experimental NR
 
-You need Python 3 with Tcl/Tk. From the `source` folder:
+SkyTune configures a separately deployed compatible OptiScaler NR renderer. Setup can prepare the pinned package in AppData; deployment beside the simulator executable is a separate step described in the app. NVIDIA/FP8 models require a compatible proprietary runtime supplied separately. Independent INT8/NVFP4 models use the package files on supported hardware. File checks and saved controls do not prove live output. Live NR compatibility and FPS gains have not been verified by this release's automated tests.
 
+This is original SkyTune integration. OptiShade's Fusion Engine, live effects editor and glass-cockpit fix are not included. The NR controls follow the [pinned upstream configuration](https://github.com/wilsjo2/OptiScaler-DLSSNR-PreSR-Multipass/releases/tag/v0.10.0).
+
+## Development and checks
+
+Electron interface, Python backend, Go setup. See source/build_desktop.ps1 for the verified local Electron archive and Forge build. Python 3.14 and Go 1.24 or later are used for current validation.
+
+```powershell
+python source/tests/run_release_checks.py
+cd source/wizard
+go test ./...
 ```
-py -m pip install pyinstaller
-py -m PyInstaller --onefile --windowed --name SkyTune --icon assets\app.ico --version-file assets\version_info.txt --noconfirm msfs_tweaker.py
-```
 
-Or run `build_exe.bat`. The result is `dist\SkyTune.exe`. It is unsigned. To run without building: `python source/msfs_tweaker.py`.
+The focused release suite covers NR models/looks/encoding/recovery, components, drafts, native PC/VR controls, previews, Undo, recording and update checks. Legacy tests remain in the source for reference; this is not a claim that the entire historical suite is green. Installer and installed Electron workflows were also checked against disposable sample simulator files. Screenshots use sample settings.
 
-Tests: `cd source && python -m unittest discover -s tests`. They use temporary folders only.
-
-## How to use AI
-
-AI is optional and off by default. SkyTune works offline without any key. See the guide in the app if you want to add your own key.
-
-## Disclaimer
-
-SkyTune.exe is unsigned. Download it only from the official Flightsim.to page. Changing settings is at your own risk: SkyTune backs up your file before every write, and you should keep a copy of your own as well. Results depend on your hardware, so frame rates are not guaranteed. SkyTune is a free, independent community project, not affiliated with or endorsed by Microsoft or Asobo Studio.
-
-The source is viewable here. Redistribution and reuse need permission from Sammy_Avgeek. See `LICENSE`.
+Source work is AI-assisted and reviewed through code inspection and automated checks. Copyright © 2026 Sierra Originals. Third-party components retain their licences and notices.

@@ -1,0 +1,4 @@
+SkyTune
+Copyright © 2026 Sierra Originals. All rights reserved.
+
+This notice applies to original SkyTune project material. Third-party components and templates retain their own copyright notices and licence terms and are excluded from this notice.

@@ -1,4 +1,5 @@
 import os, sys, shutil, tempfile, unittest
+from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import msfs_tweaker as m
 HERE = os.path.dirname(__file__)
@@ -8,6 +9,7 @@ SLEG = os.path.join(HERE, "sample_UserCfg_legacy.opt")
 class Parser(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp(); self.p = os.path.join(self.d, "UserCfg.opt"); shutil.copy(S24, self.p)
+        self.enterContext(patch.dict(os.environ, {"APPDATA": self.d}))
     def tearDown(self): shutil.rmtree(self.d)
     def raw(self): return open(self.p, "rb").read()
 
@@ -76,6 +78,16 @@ class Parser(unittest.TestCase):
         orig = self.raw(); c = m.UserCfg.load(self.p); m.apply_values(c, {"Graphics/Terrain/LoDFactor": 3})
         b = m.write_with_backup(c, self.p); self.assertEqual(open(b, "rb").read(), orig)
         self.assertNotEqual(self.raw(), orig); shutil.copy2(b, self.p); self.assertEqual(self.raw(), orig)
+    def test_write_aborts_when_confirmed_settings_change_on_disk(self):
+        preview = m.UserCfg.load(self.p)
+        expected = preview.text()
+        preview.set("Graphics/Terrain/LoDFactor", "3.000000")
+        newer = m.UserCfg(expected)
+        newer.set("Graphics/Terrain/LoDFactor", "1.250000")
+        newer.save(self.p)
+        with self.assertRaisesRegex(OSError, "changed during review"):
+            m.write_with_backup(preview, self.p, expected=expected)
+        self.assertEqual(m.UserCfg.load(self.p).text(), newer.text())
     def test_lf_and_spaces(self):
         t = open(S24, newline="").read().replace("\r\n", "\n").replace("\t", "    ")
         c = m.UserCfg(t); self.assertEqual(c.text(), t)
@@ -154,4 +166,4 @@ class Plain(unittest.TestCase):
     def test_simple_presets_exist(self):
         for p in m.SIMPLE_PRESETS: self.assertIn(p, m.PRESETS)
     def test_names(self):
-        self.assertEqual(m.APP_NAME, "SkyTune for MSFS 2020/2024"); self.assertEqual(m.VERSION, "1.8.0")
+        self.assertEqual(m.APP_NAME, "SkyTune for MSFS 2020/2024"); self.assertEqual(m.VERSION, "3.0.0")

@@ -100,7 +100,8 @@ class CreatorGUI(unittest.TestCase):
         fs = os.path.join(self.home, ".steam", "steam", "steamapps", "compatdata", "2537590", "pfx", "drive_c",
                           "users", "steamuser", "AppData", "Roaming", "Microsoft Flight Simulator 2024")
         os.makedirs(fs); self.cfg = os.path.join(fs, "UserCfg.opt"); shutil.copy(S24, self.cfg)
-        os.environ["HOME"] = self.home; os.environ.pop("APPDATA", None); os.environ.pop("LOCALAPPDATA", None)
+        os.environ["HOME"] = self.home; os.environ.pop("LOCALAPPDATA", None)
+        os.environ["APPDATA"] = os.path.join(self.home, "AppData", "Roaming")
         os.environ["XDG_CONFIG_HOME"] = os.path.join(self.home, ".config")
         import tkinter.messagebox
         m.messagebox = tkinter.messagebox
@@ -162,9 +163,9 @@ class CreatorGUI(unittest.TestCase):
             self.assertEqual(cfg.get("Graphics/Texture/Quality"), "1")
             self.assertEqual(cfg.get("Video/FrameGeneration"), "FSRFG")
             self.assertEqual(cfg.get("Video/FullScreenResolution"), "2560 1440")
-            note = open(os.path.join(os.path.dirname(self.cfg), "UserCfg_backups",
-                        [f for f in os.listdir(os.path.join(os.path.dirname(self.cfg), "UserCfg_backups")) if f.endswith(".review.json")][0]),
-                        encoding="utf-8").read()
+            directory = m.backup_dir(self.cfg)
+            review = next(f for f in os.listdir(directory) if f.endswith(".review.json"))
+            note = open(os.path.join(directory, review), encoding="utf-8").read()
             self.assertIn(m.EASYJET_8GB_NAME, note)
             self.assertNotIn(self.home, note)
         self.run_gui([choose, write])

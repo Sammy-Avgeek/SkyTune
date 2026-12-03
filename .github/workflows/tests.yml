@@ -1,17 +1,19 @@
-name: Tests
-
-on:
-  push:
-  pull_request:
-
+name: Release checks
+on: [push, pull_request]
 jobs:
-  test:
+  release-checks:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - name: Run the SkyTune tests
-        working-directory: source
-        run: python -m unittest discover -s tests
+          python-version: '3.14'
+      - name: Focused backend release checks
+        run: python source/tests/run_release_checks.py
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache-dependency-path: source/wizard/go.sum
+      - name: Go installer checks
+        working-directory: source/wizard
+        run: go test ./...

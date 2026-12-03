@@ -2,7 +2,7 @@
 """SkyTune for Microsoft Flight Simulator 2020/2024 and compatible UserCfg files.
 Standard library only (Tkinter UI). Only settings already present in a selected config are edited.
 """
-import os, re, sys, shutil, subprocess, datetime, glob, time, errno, tempfile
+import os, re, sys, shutil, subprocess, datetime, glob, time, stat
 import json
 # v1.3.2: network / encoding / fuzzy-match modules load on first use (faster start-up). The explicit imports in the
 # loaders keep PyInstaller's analysis working.
@@ -29,9 +29,10 @@ urllib, base64, difflib, socket = _Lazy(_imp_urllib), _Lazy(_imp_base64), _Lazy(
 
 APP_NAME = "SkyTune for MSFS 2020/2024"
 SHORT_NAME = "SkyTune"
-VERSION = "1.8.0"
-# The other entry point may set EXTRA before the window opens. This file does not name that build.
-EXTRA = None
+VERSION = "3.0.1"
+# Build-time edition. The free program never imports skytune_pro. pro_main.py sets these before the window opens.
+EDITION = "free"
+PRO = None
 SIM_PROCESS = "FlightSimulator2024.exe"
 SIM_PROCESSES = ("FlightSimulator2024.exe", "FlightSimulator.exe")
 
@@ -93,7 +94,7 @@ def proton_profiles(home=None):
             out.append(("%s Steam (Proton)" % label, path))
     return out
 
-def linux_env(home=None, game_version=None):
+def linux_env(home=None, game_version=None, cfg_path=None):
     """Environment-like cache roots for the best matching Proton prefix."""
     home = home or os.path.expanduser("~")
     profiles = []
@@ -102,7 +103,9 @@ def linux_env(home=None, game_version=None):
         for lib, user in proton_users(home, app_id):
             cfg = os.path.join(user, "AppData", "Roaming", roaming_folder, "UserCfg.opt")
             profiles.append((version, lib, user, cfg))
-    pick = next((x for x in profiles if os.path.isfile(x[3])), profiles[0] if profiles else (None, None, None, None))
+    selected = next((x for x in profiles if cfg_path and os.path.normcase(os.path.abspath(cfg_path)) ==
+                     os.path.normcase(os.path.abspath(x[3]))), None)
+    pick = selected or next((x for x in profiles if os.path.isfile(x[3])), profiles[0] if profiles else (None, None, None, None))
     _version, lib, user, _cfg = pick
     xdg = os.environ.get("XDG_CACHE_HOME") or os.path.join(home, ".cache")
     env = {"XDGCACHE": xdg, "STEAMLIB": lib or ""}
@@ -129,11 +132,6 @@ def detect_usercfgs(home=None, env=None):
         key = os.path.normcase(os.path.abspath(path)) if path else None
         if path and key not in seen and os.path.isfile(path):
             seen.add(key); found.append((label, path))
-    remembered = remembered_cfg()
-    if isinstance(remembered, str) and remembered and os.path.isfile(remembered):
-        key = os.path.normcase(os.path.abspath(remembered))
-        if key not in seen:
-            found.append(("Saved location", remembered))
     return found
 
 def detect_usercfg():
@@ -251,131 +249,19 @@ def sim_running():
 # ---------------------------------------------------------------- parser
 _LINE = re.compile(r'^(\s*)(\S+)(\s+)(.*?)(\s*)$')
 
-def decode_cfg_bytes(data):
-    """Return (text, encoding). UTF-16 and UTF-8 byte-order marks are recognised. Anything else is UTF-8."""
-    if data.startswith(b"\xff\xfe"):
-        return data[2:].decode("utf-16-le", "surrogateescape"), "utf-16-le"
-    if data.startswith(b"\xfe\xff"):
-        return data[2:].decode("utf-16-be", "surrogateescape"), "utf-16-be"
-    if data.startswith(b"\xef\xbb\xbf"):
-        return data[3:].decode("utf-8", "surrogateescape"), "utf-8-sig"
-    return data.decode("utf-8", "surrogateescape"), "utf-8"
-
-def atomic_write(path, data):
-    """Write bytes via a temp file in the same folder, flush it, then replace. A crash keeps the old file or the new one, not a half-written file."""
-    directory = os.path.dirname(os.path.abspath(path)) or "."
-    os.makedirs(directory, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".skytune-", dir=directory)
-    try:
-        os.write(fd, data)
-        os.fsync(fd)
-        os.close(fd)
-        fd = None
-        os.replace(tmp, path)
-        tmp = None
-        try:
-            dirfd = os.open(directory, os.O_RDONLY)
-            try: os.fsync(dirfd)
-            finally: os.close(dirfd)
-        except OSError:
-            pass
-    finally:
-        if fd is not None:
-            try: os.close(fd)
-            except OSError: pass
-        if tmp:
-            try: os.remove(tmp)
-            except OSError: pass
-
-def write_blocked(path):
-    """A plain sentence when a settings write must not start, or None when it is safe to try."""
-    if not path:
-        return "Choose your UserCfg.opt first. Click Find file, or Browse and pick the file."
-    if not os.path.isfile(path):
-        return "UserCfg.opt isn't there. Start the simulator, reach the main menu, quit, then click Find file. Or use Browse if the sim lives in a custom folder."
-    parent = os.path.dirname(os.path.abspath(path)) or "."
-    if not os.access(parent, os.W_OK):
-        return "SkyTune can't save a backup next to that file because the folder is read-only. Nothing was written."
-    if not os.access(path, os.W_OK):
-        return "That settings file is read-only. Close the simulator, allow changes to the file, and try again. Nothing was written."
-    try:
-        fd = os.open(path, os.O_RDWR)
-    except PermissionError:
-        return "That settings file is open in another program. Close the simulator and try again. Nothing was written."
-    except OSError as e:
-        if getattr(e, "errno", None) in (errno.EACCES, errno.EPERM, errno.EBUSY, errno.ETXTBSY):
-            return "That settings file is open in another program. Close the simulator and try again. Nothing was written."
-    else:
-        os.close(fd)
-    return None
-
-def restore_blocked(path):
-    """A plain sentence when a restore must not start, or None. A missing file can be recreated."""
-    if not path:
-        return "Choose your UserCfg.opt first."
-    parent = os.path.dirname(os.path.abspath(path)) or "."
-    if not os.path.isdir(parent):
-        return "The folder for that settings file isn't there. Nothing was changed."
-    if not os.access(parent, os.W_OK):
-        return "SkyTune can't write in that folder. Nothing was changed."
-    if not os.path.isfile(path):
-        return None
-    return write_blocked(path)
-
-def plain_error(exc):
-    """One sentence for a dialog. Never a stack trace."""
-    text = str(exc or "").strip()
-    first = text.splitlines()[0] if text else ""
-    if not first or "Traceback" in text or first.startswith("[Errno"):
-        return "Something went wrong, and nothing was written. Close the simulator and try again."
-    return first[:400]
-
-HELP_PAGES = (
-    ("Start", "SkyTune works in three steps.\n\n1. Close the simulator. Click Find file, or Browse if your install is in a custom folder.\n2. Click Check my PC, then pick Best visuals, Balanced, or Smooth & steady.\n3. Read the list in Step 3. Click Optimise, then Yes, write. Cancel leaves the file alone."),
-    ("Where the file lives", "MSFS 2020 and MSFS 2024 each keep a UserCfg.opt. Steam and the Microsoft Store use different folders, and SkyTune looks in the usual places for both. A file you pick with Browse is remembered on this PC."),
-    ("If a write cannot finish", "A missing file, a read-only file, or a file the simulator still has open is left as it is. Close the simulator and try again. A successful write is checked in a temporary file and then put in place, so a power cut cannot leave a half-written settings file."),
-    ("Why a setting was suggested", "Step 3 gives a one-line reason for each change, using video memory, graphics-card tier, processor cores, and screen refresh when those could be read. The list is only a suggestion. Nothing is written until you click Yes, write."),
-    ("Safety", "SkyTune is unsigned. Download it only from the official Flightsim.to page. Changing settings is at your own risk: SkyTune backs up your file before every write, and you should keep a copy of your own as well. Results depend on your hardware, so frame rates are not guaranteed. SkyTune is a free, independent community project, not affiliated with or endorsed by Microsoft or Asobo Studio."),
-)
-
 class UserCfg:
     """Line-preserving parser. Only lines whose value is changed are rewritten;
     everything else (whitespace, CRLF, ordering, unknown keys) is byte-identical."""
     def __init__(self, text):
-        self.encoding = "utf-8"
-        lone = text.replace("\r\n", "")
-        if "\r" in lone and "\n" not in lone:
-            self.newline = "\r"
-            self.lines = text.split("\r")
-        elif "\r" in lone or ("\n" in lone and "\r\n" in text):
-            crlf, cr, lf = text.count("\r\n"), lone.count("\r"), lone.count("\n")
-            self.newline = "\r\n" if crlf >= cr and crlf >= lf else ("\r" if cr > lf else "\n")
-            self.lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-        else:
-            self.newline = "\r\n" if "\r\n" in text else "\n"
-            self.lines = text.split(self.newline)
+        self.newline = "\r\n" if "\r\n" in text else "\n"
+        self.lines = text.split(self.newline)
         self.index = {}      # "Graphics/Terrain/LoDFactor" -> line idx
         self._parse()
 
     @classmethod
     def load(cls, path):
-        with open(path, "rb") as f:
-            data = f.read()
-        text, enc = decode_cfg_bytes(data)
-        cfg = cls(text)
-        cfg.encoding = enc
-        return cfg
-
-    def encoded(self):
-        text = self.text()
-        enc = getattr(self, "encoding", "utf-8") or "utf-8"
-        if enc == "utf-16-le":
-            return b"\xff\xfe" + text.encode("utf-16-le", "surrogateescape")
-        if enc == "utf-16-be":
-            return b"\xfe\xff" + text.encode("utf-16-be", "surrogateescape")
-        if enc == "utf-8-sig":
-            return b"\xef\xbb\xbf" + text.encode("utf-8", "surrogateescape")
-        return text.encode("utf-8", "surrogateescape")
+        with open(path, "r", encoding="utf-8", errors="surrogateescape", newline="") as f:
+            return cls(f.read())
 
     def _parse(self):
         stack = []
@@ -414,31 +300,8 @@ class UserCfg:
         return self.newline.join(self.lines)
 
     def save(self, path):
-        """Write this file atomically. The parser re-reads the temp file before it replaces the original."""
-        directory = os.path.dirname(os.path.abspath(path)) or "."
-        os.makedirs(directory, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=".skytune-", dir=directory)
-        try:
-            os.write(fd, self.encoded())
-            os.fsync(fd)
-            os.close(fd)
-            fd = None
-            UserCfg.load(tmp)
-            os.replace(tmp, path)
-            tmp = None
-            try:
-                dirfd = os.open(directory, os.O_RDONLY)
-                try: os.fsync(dirfd)
-                finally: os.close(dirfd)
-            except OSError:
-                pass
-        finally:
-            if fd is not None:
-                try: os.close(fd)
-                except OSError: pass
-            if tmp:
-                try: os.remove(tmp)
-                except OSError: pass
+        with open(path, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
+            f.write(self.text())
 
 # ---------------------------------------------------------------- settings
 # Each setting: path, label, group ("ingame" | "advanced"), kind, spec, tooltip.
@@ -462,6 +325,8 @@ SETTINGS = [
     ("Video/SharpenAmount", "Sharpening", "ingame", "float", (0.0, 2.0, 0.1), "Post sharpening amount (1.0 = 100)."),
     ("Video/FrameGeneration", "Frame generation", "ingame", "choice",
      {"Off": "NONE", "AMD FSR": "FSRFG", "NVIDIA DLSS FG": "DLSSG"}, FG_NOTE),
+    ("Video/DLSSG", "NVIDIA frame generation (MSFS 2020)", "ingame", "choice",
+     {"Off": 0, "On": 1}, "MSFS 2020's NVIDIA frame-generation switch. Requires supported hardware and Windows GPU scheduling."),
     ("Video/NBFramesToGenerate", "Frame-gen multiplier", "ingame", "choice",
      {"2x": 1, "3x": 2, "4x": 3}, "Generated frames per real frame (1 = 2x). AMD FSR supports 2x; 3x/4x are restricted to RTX 50-series DLSS Frame Generation."),
     ("Video/FSRMode", "FSR upscaler mode", "ingame", "choice",
@@ -528,6 +393,51 @@ SETTINGS = [
     ("Graphics/Terrain/POMMaxDist", "Parallax occlusion distance", "advanced", "float", (0.0, 60.0, 1.0), "Not in menu."),
     ("Graphics/Terrain/POMSubsplitsMaxDist", "Parallax subsplit distance", "advanced", "float", (0.0, 30.0, 0.5), "Not in menu."),
 ]
+# Explicit effect switches. Only fields already present in a file are offered.
+_effect_switches = [
+    ("OffscreenTerrainPreCaching/Enabled", "Terrain pre-caching", "Preloads nearby terrain to reduce pop-in while turning the camera."),
+    ("HeightFieldShadows/Enabled", "Terrain shadows", "Enable or disable terrain shadow rendering independently of its resolution."),
+    ("ContactShadows/Enabled", "Contact shadows", "Enable small contact shadows around nearby surfaces."),
+    ("VolumetricClouds/Enabled", "Volumetric clouds", "Enable or disable the volumetric cloud effect; cloud quality is a separate control."),
+    ("VolumetricLights/Enabled", "Light shafts", "Enable or disable volumetric lighting."),
+    ("SSR/Enabled", "Screen-space reflections", "Enable or disable screen-space reflections independently of their quality."),
+    ("SSAO/Enabled", "Ambient occlusion", "Enable or disable shading where surfaces meet."),
+    ("Bloom/Enabled", "Bloom", "Enable or disable bloom around bright highlights, where this field exists."),
+    ("DOF/Enabled", "Depth of field", "Enable or disable camera depth-of-field blur."),
+    ("MotionBlur/Enabled", "Motion blur", "Enable or disable motion blur independently of its quality."),
+    ("PostProcess/EyeAdaptation", "Eye adaptation", "Enable or disable exposure adaptation, where this field exists."),
+    ("PostProcess/ColorGrading", "Colour grading", "Enable or disable the simulator's colour grading."),
+    ("PostProcess/Sharpen", "Post-process sharpening", "Enable or disable the sharpening effect; sharpening amount is in the Optimiser."),
+    ("PostProcess/Fringe", "Chromatic aberration", "Enable or disable colour fringing near image edges."),
+    ("PostProcess/LensDistortion", "Lens distortion", "Enable or disable the camera lens distortion effect."),
+    ("PostProcess/Dirt", "Lens dirt", "Enable or disable lens dirt effects."),
+    ("PostProcess/LensFlare", "Lens flare", "Enable or disable bright-light lens flares."),
+    ("PostProcess/FilmGrain", "Film grain", "Enable or disable film grain."),
+    ("PostProcess/Vignette", "Vignette", "Enable or disable darkening at image edges."),
+]
+for _suffix, _label, _help in _effect_switches:
+    SETTINGS.append(("Graphics/" + _suffix, _label + " on / off", "manual", "choice", ON_OFF, _help))
+for _suffix, _label in (("DOF/Quality", "Depth of field quality"), ("MotionBlur/Quality", "Motion blur quality"), ("Particles/Quality", "Particle effects")):
+    SETTINGS.append(("Graphics/" + _suffix, _label, "manual", "choice", Q4,
+                     "Adjusts this effect's quality where supported. An effect switched off stays off until you enable it."))
+for _suffix, _label, _spec in (("Traffic/AirQuality", "Air traffic detail", OFF_Q4),
+                              ("Traffic/AirportQuality", "Airport traffic detail", OFF_Q4),
+                              ("Characters/Quality", "Character detail", Q4),
+                              ("Fauna/Quality", "Wildlife detail", OFF_Q4)):
+    SETTINGS.append(("Graphics/" + _suffix, _label, "manual", "choice", _spec,
+                     "A simulator-version-specific detail control. Offered only where this exact field exists in your file."))
+
+# Recognise independent VR graphics fields for explicit review, snapshots and Undo.
+for _definition in tuple(SETTINGS):
+    if _definition[0].startswith("Graphics/"):
+        SETTINGS.append((_definition[0].replace("Graphics/", "GraphicsVR/", 1), _definition[1] + " (VR)", "vr", *_definition[3:]))
+
+# Recognise existing VR display fields for explicit review and backup comparison.
+_vr_display_paths = {"Video/AntiAliasing", "Video/DLSSMode", "Video/FSRMode", "Video/PrimaryScaling", "Video/SharpenAmount"}
+for _definition in tuple(SETTINGS):
+    if _definition[0] in _vr_display_paths:
+        SETTINGS.append((_definition[0] + "VR", _definition[1] + " (VR)", *_definition[2:]))
+
 KINDS = {}
 for _s in SETTINGS: KINDS.setdefault(_s[0], _s[3])
 
@@ -709,9 +619,10 @@ def apply_values(cfg, values, change_resolution=False):
         nv = format_value(KINDS.get(target, KINDS.get(p, "int")), v)
         if cfg.get(target) != nv:
             cfg.set(target, nv); changed.append(target)
-    if any(p.startswith("Graphics/") for p in changed) and "Graphics/Preset" in cfg.index \
-            and cfg.get("Graphics/Preset") != "Custom":
-        cfg.set("Graphics/Preset", "Custom"); changed.append("Graphics/Preset")
+    for section in ("Graphics", "GraphicsVR"):
+        preset = section + "/Preset"
+        if any(p.startswith(section + "/") for p in changed) and preset in cfg.index and cfg.get(preset) != "Custom":
+            cfg.set(preset, "Custom"); changed.append(preset)
     return changed
 
 # ---------------------------------------------------------------- hardware detection
@@ -886,7 +797,7 @@ def is_integrated(name):
     n = _clean(name)
     if re.search(r"Intel.*(UHD|Iris|HD Graphics)|Intel\(R\) Graphics|Intel Arc Graphics$|Arc\(TM\) Graphics$", n, re.I): return True
     if re.search(r"AMD|Radeon", n, re.I) and re.search(r"Radeon\(TM\)? Graphics|Radeon Graphics|Vega \d+ Graphics|\b[4-9][0-9]0M\b|Custom GPU|VanGogh|Van Gogh|Aerith|Sephiroth|Renoir|Cezanne|Rembrandt|Phoenix|Raphael|Strix", n, re.I) \
-            and not re.search(r"\bRX\b|W\d{4}|WX \d", n, re.I): return True
+            and not re.search(r"\bRX\b|Pro W", n, re.I): return True
     return False
 
 def pick_gpu(gpus):
@@ -1279,20 +1190,69 @@ def build_diagnostic(info):
     return text
 
 # ---------------------------------------------------------------- backups
+def legacy_backup_dir(cfg_path):
+    return os.path.join(os.path.dirname(os.path.abspath(cfg_path)), "UserCfg_backups")
+
+
 def backup_dir(cfg_path):
-    d = os.path.join(os.path.dirname(cfg_path), "UserCfg_backups")
+    import hashlib
+    config = os.path.normcase(os.path.realpath(os.path.abspath(cfg_path)))
+    identity = hashlib.sha256(os.fsencode(config)).hexdigest()[:24]
+    d = os.path.join(skytune_data_dir(), "backups", identity)
     os.makedirs(d, exist_ok=True)
+    _import_legacy_backups(legacy_backup_dir(cfg_path), d)
     return d
+
+
+def _backup_files(folder):
+    return [path for path in glob.glob(os.path.join(folder, "UserCfg_*.opt"))
+            if os.path.isfile(path) and not _is_link(path)]
+
+
+def _import_legacy_backups(legacy, destination):
+    marker = os.path.join(destination, ".legacy-imported")
+    if os.path.exists(marker) or not os.path.isdir(legacy) or _is_link(legacy):
+        return
+
+    def import_file(source, target):
+        if os.path.isfile(source) and not _is_link(source) and not os.path.lexists(target):
+            copy_bytes(source, target)
+
+    try:
+        for source in _backup_files(legacy):
+            target = os.path.join(destination, os.path.basename(source))
+            import_file(source, target)
+            import_file(review_sidecar(source), review_sidecar(target))
+            old_bindings, new_bindings = source + ".bindings", target + ".bindings"
+            if os.path.isdir(old_bindings) and not _is_link(old_bindings):
+                os.makedirs(new_bindings, exist_ok=True)
+                for name in os.listdir(old_bindings):
+                    if name == "manifest.json" or name.lower().startswith("inputprofile_"):
+                        import_file(os.path.join(old_bindings, name), os.path.join(new_bindings, name))
+        for name in ("SkyTune_log.txt", "last_update_cleanup.json"):
+            import_file(os.path.join(legacy, name), os.path.join(destination, name))
+        with open(marker, "a", encoding="utf-8"):
+            pass
+    except OSError:
+        # Retry on the next access. History can still read the original backups.
+        pass
+
 
 def copy_bytes(src, dst):
     """Copy a settings file by reading and writing it. Python 3.12's shutil.copy2 calls CopyFile2.
     Wine treats that missing call as a fatal abort, so a confirmed write never finishes. A normal read and write does."""
-    with open(src, "rb") as f:
-        data = f.read()
-    tmp = dst + ".copytmp"
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, dst)
+    import tempfile
+    with open(src, "rb") as source:
+        fd, tmp = tempfile.mkstemp(prefix=".SkyTune-", suffix=".copytmp", dir=os.path.dirname(os.path.abspath(dst)))
+        try:
+            with os.fdopen(fd, "wb") as target:
+                shutil.copyfileobj(source, target)
+            os.replace(tmp, dst)
+        finally:
+            try:
+                os.unlink(tmp)
+            except FileNotFoundError:
+                pass
     return dst
 
 def make_backup(cfg_path):
@@ -1302,15 +1262,46 @@ def make_backup(cfg_path):
     return dst
 
 def list_backups(cfg_path):
-    return sorted(glob.glob(os.path.join(backup_dir(cfg_path), "UserCfg_*.opt")))
+    directory = backup_dir(cfg_path)
+    legacy = legacy_backup_dir(cfg_path)
+    pending = not os.path.isfile(os.path.join(directory, ".legacy-imported")) and not _is_link(legacy)
+    by_name = {os.path.basename(path): path for path in (_backup_files(legacy) if pending else [])}
+    by_name.update({os.path.basename(path): path for path in _backup_files(directory)})
+    return [by_name[name] for name in sorted(by_name)]
 
-def write_with_backup(cfg, cfg_path, review=None):
-    """Backup, then replace the file atomically. A read-only, missing, or locked file is left untouched."""
-    blocked = write_blocked(cfg_path)
-    if blocked:
-        raise OSError(blocked)
-    b = make_backup(cfg_path)
-    cfg.save(cfg_path)
+def replace_reviewed_settings(staged, target, expected=None):
+    """Retry temporary Windows locks without deleting or relaxing access to the original."""
+    for attempt, delay in enumerate((0, .05, .1, .2, .35)):
+        if delay:
+            time.sleep(delay)
+        if expected is not None and UserCfg.load(target).text() != expected:
+            raise OSError("The simulator settings changed during review. Review the current file before applying.")
+        try:
+            os.replace(staged, target)
+            return
+        except OSError as error:
+            if getattr(error, "winerror", None) not in (5, 32, 33) or attempt == 4:
+                raise
+
+
+def write_with_backup(cfg, cfg_path, review=None, expected=None):
+    """Backup, write, re-read the temp file, then replace. Optional review is a sidecar note, never a second copy of the sim file."""
+    import tempfile
+    fd, tmp = tempfile.mkstemp(prefix=".SkyTune-", suffix=".tmp", dir=os.path.dirname(os.path.abspath(cfg_path)))
+    os.close(fd)
+    try:
+        cfg.save(tmp)
+        if UserCfg.load(tmp).text() != cfg.text():
+            raise OSError("The staged settings file could not be verified.")
+        b = make_backup(cfg_path)
+        if expected is not None and (UserCfg.load(b).text() != expected or UserCfg.load(cfg_path).text() != expected):
+            raise OSError("The simulator settings changed during review. Open Optimise again to review the new file.")
+        replace_reviewed_settings(tmp, cfg_path, expected)
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
     if review:
         try:
             write_change_review(b, review.get("reason") or "apply", review.get("changes") or [],
@@ -1330,29 +1321,10 @@ SKIP_PROFILE_PATHS = ("Video/FullScreenResolution", "Video/Resolution")
 REASON_PLAIN = {"optimise": "optimise", "assistant": "assistant fix", "profile": "saved profile", "restore": "restore",
                 "worse": "undo after Worse", "repair": "repair a damaged file", "manual": "advanced apply", "apply": "apply"}
 
-def remembered_cfg():
-    """A settings file the user picked earlier, if it is still there. Kept out of state.json so that note stays free of paths."""
-    try:
-        with open(os.path.join(skytune_data_dir(), "remembered_cfg.txt"), encoding="utf-8") as f:
-            path = f.read().strip()
-    except OSError:
-        return ""
-    return path if path and os.path.isfile(path) else ""
-
-def remember_cfg(path):
-    if not path:
-        return False
-    dest = os.path.join(skytune_data_dir(), "remembered_cfg.txt")
-    try:
-        atomic_write(dest, (path.strip() + "\n").encode("utf-8"))
-        return True
-    except OSError:
-        return False
-
 def skytune_data_dir(env=None):
     """SkyTune's own folder, next to state.json. Windows: %APPDATA%\\SkyTune. Elsewhere: ~/SkyTune."""
     env = os.environ if env is None else env
-    base = env.get("APPDATA") or env.get("HOME") or os.path.expanduser("~")
+    base = _win_dirs(env)[0] if os.name == "nt" else env.get("APPDATA") or env.get("HOME") or os.path.expanduser("~")
     d = os.path.join(base, "SkyTune")
     os.makedirs(d, exist_ok=True)
     return d
@@ -1571,12 +1543,13 @@ def profile_apply_plan(cfg, profile):
     return {"changes": changes, "absent": absent, "values": applicable}
 
 def setting_label(path):
+    if path == "GraphicsVR/Preset": return "VR graphics preset"
     return PLAIN.get(path) or next((x[1] for x in SETTINGS if x[0] == path), path.rsplit("/", 1)[-1])
 
 def diff_known_settings(before_cfg, after_cfg):
     """Recognised settings (plus Graphics preset) whose raw value differs. Order follows SETTINGS."""
     rows, seen = [], set()
-    for path in [s[0] for s in SETTINGS] + ["Graphics/Preset"]:
+    for path in [s[0] for s in SETTINGS] + ["Graphics/Preset", "GraphicsVR/Preset"]:
         if path in seen: continue
         seen.add(path)
         if before_cfg is None or after_cfg is None: continue
@@ -1738,9 +1711,6 @@ def _files_match_parsed(left_path, right_path):
 def apply_restore(cfg_path, backup_path, reason="restore"):
     """Put a backup back. The current file is copied aside first. If the result doesn't match the backup, that copy is put back.
     Never raises. Does not ask — the caller has to confirm."""
-    blocked = restore_blocked(cfg_path)
-    if blocked:
-        return {"ok": False, "error": blocked, "verified": False, "safety": None, "changes": [], "warnings": []}
     plan = plan_restore(cfg_path, backup_path)
     if not plan["ok"]:
         return {"ok": False, "error": plan["error"], "verified": False, "safety": None, "changes": [], "warnings": []}
@@ -1810,7 +1780,7 @@ def plan_update_cleanup(cfg_path, reset_graphics=False, env=None):
     elif _is_link(comm): errors.append("The Community folder is a link/junction – SkyTune won't rename it. Move it manually.")
     elif not os.path.isdir(comm): errors.append("Community folder not found at %s" % comm)
     elif not os.access(os.path.dirname(comm), os.W_OK): errors.append("No permission to rename folders in %s" % os.path.dirname(comm))
-    items = resolve_cache_items(env)
+    items = resolve_cache_items(env, sim_version=detect_simulator_version(cfg_path, cfg), cfg_path=cfg_path)
     return {"ok": not errors, "errors": errors, "community": comm,
             "rename_to": old_community_name(os.path.dirname(comm)) if comm and not errors else None,
             "caches": update_cleanup_items(items), "whitelist": items, "reset_graphics": reset_graphics}
@@ -1853,7 +1823,16 @@ def run_update_cleanup(cfg_path, plan_):
 def undo_state(cfg_path):
     import json
     try:
-        with open(_state_path(cfg_path), encoding="utf-8") as f: return json.load(f)
+        with open(_state_path(cfg_path), encoding="utf-8") as f:
+            state = json.load(f)
+        if not isinstance(state, dict):
+            return None
+        backup = state.get("backup")
+        if isinstance(backup, str) and os.path.dirname(os.path.abspath(backup)) == legacy_backup_dir(cfg_path):
+            copied = os.path.join(backup_dir(cfg_path), os.path.basename(backup))
+            if os.path.isfile(copied):
+                state["backup"] = copied
+        return state
     except (OSError, ValueError):
         return None
 
@@ -1891,9 +1870,7 @@ def undo_update_cleanup(cfg_path, merge_new=True):
     return {"ok": True, "moved": moved, "conflicts": conflicts}
 
 def app_state_path():
-    base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    d = os.path.join(base, "SkyTune"); os.makedirs(d, exist_ok=True)
-    return os.path.join(d, "state.json")
+    return os.path.join(skytune_data_dir(), "state.json")
 
 
 
@@ -2012,16 +1989,22 @@ def cache_item_game_version(item):
         return "2024"
     return None
 
-def resolve_cache_items(env=None, sim_version=None):
+def resolve_cache_items(env=None, sim_version=None, cfg_path=None):
     """Return whitelisted caches, optionally limited to the active MSFS edition plus shared driver caches."""
     if env is None:
-        env = os.environ if os.name == "nt" else linux_env(game_version=sim_version)
+        env = os.environ if os.name == "nt" else linux_env(game_version=sim_version, cfg_path=cfg_path)
     bases, out = _base_dirs(env), []
+    cfg_parts = os.path.normcase(os.path.abspath(cfg_path)).replace("\\", "/").lower().split("/") if cfg_path else []
+    store = any(pkg.lower() in cfg_parts for pkg in (STORE_PKG, STORE_PKG_2020))
+    steam = any(folder in cfg_parts for folder in ("microsoft flight simulator", "microsoft flight simulator 2024"))
     for it in CACHE_ITEMS:
         item_version = cache_item_game_version(it)
         if sim_version in ("2020", "2024") and item_version not in (None, sim_version):
             continue
         if sim_version == "unknown" and item_version is not None:
+            continue
+        if item_version and ((store and ("Steam" in it["edition"])) or
+                             (steam and "Store" in it["edition"])):
             continue
         b = bases.get(it["base"])
         if not b: continue
@@ -2031,13 +2014,26 @@ def resolve_cache_items(env=None, sim_version=None):
 
 def _is_link(p):
     try:
-        return os.path.islink(p) or (hasattr(os.path, "isjunction") and os.path.isjunction(p))
+        info = os.lstat(p)
+        return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    except FileNotFoundError:
+        return False
     except OSError:
         return True
 
+def _redirected_cache_root(path):
+    path = os.path.abspath(path)
+    while not _is_link(path):
+        parent = os.path.dirname(path)
+        if parent == path:
+            return False
+        path = parent
+    return True
+
 def is_whitelisted(target, items):
-    """target must be (inside) one of the resolved whitelist paths, not a link, and contain no protected name
-    below the whitelist root."""
+    """Require a direct path to an allowlisted cache or its unprotected contents."""
+    if _redirected_cache_root(target):
+        return False
     t = os.path.normcase(os.path.realpath(target))
     for it in items:
         root = os.path.normcase(os.path.realpath(it["path"]))
@@ -2051,20 +2047,44 @@ def is_whitelisted(target, items):
             return True
     return False
 
+def _cache_entries(path, refused, skipped):
+    """List files and traversable directories without entering protected or redirected paths."""
+    if _redirected_cache_root(path) or os.path.basename(path).lower() in PROTECTED_NAMES:
+        refused(path)
+        return
+    if os.path.isfile(path):
+        yield path, False
+        return
+    def onerror(error):
+        if not isinstance(error, FileNotFoundError):
+            skipped(error.filename or path)
+    for current, dirs, files in os.walk(path, onerror=onerror, followlinks=False):
+        for name in dirs[:]:
+            child = os.path.join(current, name)
+            if name.lower() in PROTECTED_NAMES or _is_link(child):
+                dirs.remove(name)
+                refused(child)
+            else:
+                yield child, True
+        for name in files:
+            child = os.path.join(current, name)
+            if name.lower() in PROTECTED_NAMES or _is_link(child):
+                refused(child)
+            else:
+                yield child, False
+
 def path_size(p):
-    """Bytes used by a file or folder tree (links are not followed)."""
-    if _is_link(p): return 0
-    if os.path.isfile(p):
-        try: return os.path.getsize(p)
-        except OSError: return 0
+    """Estimate the size of cache files eligible for deletion."""
     total = 0
-    for root, dirs, files in os.walk(p, followlinks=False):
-        dirs[:] = [d for d in dirs if not _is_link(os.path.join(root, d))]
-        for f in files:
-            fp = os.path.join(root, f)
-            try:
-                if not _is_link(fp): total += os.path.getsize(fp)
-            except OSError: pass
+    for path, directory in _cache_entries(p, lambda _: None, lambda _: None):
+        if directory:
+            continue
+        try:
+            info = os.lstat(path)
+            if stat.S_ISREG(info.st_mode):
+                total += info.st_size
+        except OSError:
+            pass
     return total
 
 def human_size(n):
@@ -2081,32 +2101,74 @@ def update_cleanup_items(items):
     """Update Cleanup clears the stutter set plus scenery indexes (known post-update fix)."""
     return [it for it in items if (it.get("stutter") or it.get("update")) and it["exists"]]
 
+CLEANUP_REASONS = ("Persistent stutters", "Missing add-on scenery", "Free disk space", "Slow right after loading")
+
+def recommend_cleanup(reason, items, sizes, gpu=None):
+    """Choose from locally measured cache IDs and explain what the next flight may need to rebuild."""
+    if reason == "Slow right after loading":
+        return set(), "Give the sim a few minutes to settle. Clearing caches can make the next load-in slower."
+    if reason == "Persistent stutters":
+        gpu = (gpu or "").lower()
+        shaders = {"d3dscache"}
+        if "nvidia" in gpu:
+            shaders.update(("nv_dx", "nv_perdriver", "nv_gl_linux"))
+        elif any(vendor in gpu for vendor in ("amd", "radeon", "intel")):
+            shaders.add("mesa_cache")
+            if "amd" in gpu or "radeon" in gpu:
+                shaders.update(("amd_dx", "amd_dxc"))
+        choices = [it for it in items if it["id"].startswith(("simcache_", "steam_shadercache")) or it["id"] in shaders]
+        note = "Try this if stutters persist after scenery has loaded. The next flight may stutter while shaders rebuild."
+    elif reason == "Missing add-on scenery":
+        choices = [it for it in items if it.get("update")]
+        note = "The sim rebuilds scenery indexes on its next start. Add-ons stay installed."
+    elif reason == "Free disk space":
+        choices = [it for it in items if it["id"].startswith("rolling_")]
+        note = "Clearing the rolling cache removes downloaded scenery. Reduce its size in MSFS to keep it from growing back."
+    else:
+        return set(), "Choose a reason to get a cleanup recommendation."
+    selected = {it["id"] for it in choices if it["exists"] and sizes.get(it["id"], 0) > 0}
+    return selected, note if selected else "No non-empty caches match this reason."
+
 def clear_item(item, whitelist):
     """Delete a whitelisted cache file, or the *contents* of a whitelisted folder. Locked/in-use files are skipped.
     Returns dict(freed, deleted, skipped=[paths], refused=[paths])."""
     res = {"freed": 0, "deleted": 0, "skipped": [], "refused": []}
     root = item["path"]
-    if not is_whitelisted(root, whitelist) or _is_link(root) or os.path.basename(root).lower() in PROTECTED_NAMES:
-        res["refused"].append(root); return res
-    def rm_file(fp):
-        if _is_link(fp) or not is_whitelisted(fp, whitelist) or os.path.basename(fp).lower() in PROTECTED_NAMES:
-            res["refused"].append(fp); return
-        try:
-            sz = os.path.getsize(fp); os.remove(fp); res["freed"] += sz; res["deleted"] += 1
-        except OSError:
-            res["skipped"].append(fp)
-    if item["kind"] == "file":
-        if os.path.isfile(root): rm_file(root)
+    root_key = os.path.normcase(os.path.abspath(root))
+    if not any(it["kind"] == item["kind"] and os.path.normcase(os.path.abspath(it["path"])) == root_key for it in whitelist):
+        res["refused"].append(root)
         return res
-    if not os.path.isdir(root): return res
-    for cur, dirs, files in os.walk(root, topdown=False, followlinks=False):
-        for f in files: rm_file(os.path.join(cur, f))
-        for d in dirs:
-            dp = os.path.join(cur, d)
-            if _is_link(dp) or not is_whitelisted(dp, whitelist):
-                res["refused"].append(dp); continue
-            try: os.rmdir(dp)
-            except OSError: pass          # not empty (locked file inside) – leave it
+    if (item["kind"] == "file" and os.path.isdir(root)) or (item["kind"] == "dir" and os.path.isfile(root)):
+        res["refused"].append(root)
+        return res
+    dirs = []
+    for path, directory in _cache_entries(root, res["refused"].append, res["skipped"].append):
+        if directory:
+            dirs.append(path)
+            continue
+        if not is_whitelisted(path, [item]):
+            res["refused"].append(path)
+            continue
+        try:
+            info = os.lstat(path)
+            if not stat.S_ISREG(info.st_mode):
+                res["refused"].append(path)
+                continue
+            os.remove(path)
+            res["freed"] += info.st_size
+            res["deleted"] += 1
+        except FileNotFoundError:
+            pass
+        except OSError:
+            res["skipped"].append(path)
+    for path in reversed(dirs):
+        if not is_whitelisted(path, [item]):
+            res["refused"].append(path)
+            continue
+        try:
+            os.rmdir(path)
+        except OSError:
+            pass  # An in-use or protected file can leave the folder non-empty.
     return res
 
 # ---------------------------------------------------------------- plain-English helpers
@@ -2546,191 +2608,6 @@ def summarize_changes(cfg, values, change_resolution=False):
             out.append((label, _display(path, old), _display(path, new)))
     return out
 
-def _hw_number(hw, key):
-    try:
-        n = float((hw or {}).get(key) or 0)
-    except (TypeError, ValueError):
-        return 0
-    return n
-
-def setting_reason(path, hw=None):
-    """One plain sentence for why this setting is on the list. Does not read or write a file."""
-    hw = hw or {}
-    vram, cores, hz = _hw_number(hw, "vram_gb"), _hw_number(hw, "cores"), _hw_number(hw, "refresh_hz")
-    name = hw.get("gpu") or ""
-    tier = gpu_tier(name, vram)[0] if name else None
-    if path == "Graphics/Texture/Quality":
-        if 0 < vram <= 8:
-            return "Texture resolution stays at High because this card has about %.0f GB of video memory." % vram
-        if vram > 8:
-            return "This card has about %.0f GB of video memory, so texture resolution can stay high." % vram
-        return "Texture resolution follows the preset. Ultra needs more than 8 GB of video memory."
-    if path in ("Graphics/Terrain/LoDFactor", "Graphics/ObjectsLoD/LoDFactor"):
-        if 0 < cores < 8:
-            return "Distance stays moderate because this processor has %.0f cores." % cores
-        return "Distance follows the preset. It costs processor time at a busy airport."
-    if path == "Video/FrameLimiter":
-        if hz > 144:
-            return "This screen refreshes at %.0f Hz. A frame cap keeps motion even on a screen faster than 144 Hz. SkyTune does not change V-Sync." % hz
-        return "A frame cap keeps frame times steady. SkyTune does not change V-Sync."
-    if "Traffic" in path or "Characters" in path or path.endswith("Fauna/Quantity"):
-        if 0 < cores <= 8:
-            return "Traffic and people stay lighter so a %.0f-core processor has room at a busy airport." % cores
-        return "Traffic and people follow the goal. They are mostly processor work."
-    if path == "Graphics/VolumetricClouds/Quality":
-        if tier is not None and tier <= 1:
-            return "Clouds stay lighter because this graphics card is in a lower tier."
-        if 0 < vram <= 8:
-            return "Clouds are eased off on a %.0f GB card so video memory stays free for textures." % vram
-        return "Cloud quality follows the goal. Denser clouds use the graphics card."
-    if 0 < vram <= 8 and str(path).startswith("Graphics/"):
-        return "Kept within what about %.0f GB of video memory can hold." % vram
-    if tier is not None:
-        return "Chosen for this graphics card (tier %d). Nothing is written until you confirm." % tier
-    return "Suggested from your goal. Nothing is written until you confirm."
-
-def change_reasons(cfg, values, hw=None, change_resolution=False):
-    """Map each visible change's label to its one-line reason. Does not modify cfg."""
-    out, seen = {}, set()
-    for path, v in (values or {}).items():
-        if path in seen or path not in getattr(cfg, "index", {}): continue
-        seen.add(path)
-        if path in ("Video/FullScreenResolution", "Video/Resolution") and not change_resolution: continue
-        old = cfg.get(path); new = format_value(KINDS.get(path, "int"), v)
-        if old != new:
-            label = PLAIN.get(path) or next((x[1] for x in SETTINGS if x[0] == path), path)
-            out[label] = setting_reason(path, hw)
-    return out
-
-TERRAIN_LOD = "Graphics/Terrain/LoDFactor"
-OBJECT_LOD = "Graphics/ObjectsLoD/LoDFactor"
-FRAME_HOLD_LIMITS = {TERRAIN_LOD: (0.1, 8.0), OBJECT_LOD: (0.1, 4.0)}
-FRAME_HOLD_WARNING = (
-    "Frame Hold does not change Microsoft Flight Simulator while it is running. "
-    "The simulator has no documented way to set terrain or object detail during a flight, "
-    "and SkyTune will not write into the simulator's memory. "
-    "Type the frame rate you see, and the altitude if you want the altitude rule. "
-    "Close the simulator before using the numbers. Yes, write still asks. "
-    "Closing this window puts the list back to the file if you have not written it."
-)
-HELP_PAGES = HELP_PAGES + (("Frame Hold", FRAME_HOLD_WARNING),)
-
-def _hold_range(pair, limits):
-    lo, hi = float(pair[0]), float(pair[1])
-    lo = min(limits[1], max(limits[0], lo))
-    hi = min(limits[1], max(limits[0], hi))
-    if hi < lo:
-        lo, hi = hi, lo
-    return lo, hi
-
-class FrameHold:
-    """Work out terrain and object detail for a target frame rate.
-
-    This object only calculates. It does not open the simulator, write memory, or save a settings file.
-    Pass frame rate and altitude in yourself. A missing frame rate is left as None and is never invented.
-    """
-    def __init__(self, target_fps=30, terrain=(1.0, 2.0), objects=(0.5, 1.5),
-                 altitude_mode=False, ground_ft=2000, cruise_ft=10000, step=0.1):
-        target = float(target_fps)
-        if target <= 0:
-            raise ValueError("The target frame rate has to be above zero.")
-        self.target = target
-        self.terrain_range = _hold_range(terrain, FRAME_HOLD_LIMITS[TERRAIN_LOD])
-        self.object_range = _hold_range(objects, FRAME_HOLD_LIMITS[OBJECT_LOD])
-        self.altitude_mode = bool(altitude_mode)
-        self.ground_ft = float(ground_ft)
-        self.cruise_ft = float(cruise_ft)
-        if self.cruise_ft <= self.ground_ft:
-            self.cruise_ft = self.ground_ft + 1.0
-        self.step = abs(float(step)) or 0.1
-        self.current = None
-        self.original = None
-        self.active = False
-
-    def start(self, terrain, objects):
-        self.original = (float(terrain), float(objects))
-        self.current = (self._fit(terrain, self.terrain_range), self._fit(objects, self.object_range))
-        self.active = True
-        return self.note("Frame Hold is on. Nothing has been written.")
-
-    def stop(self):
-        self.active = False
-        back = self.original
-        self.current = back
-        return back
-
-    def _fit(self, value, bounds):
-        return min(bounds[1], max(bounds[0], float(value)))
-
-    def _caps(self, altitude_ft):
-        if not self.altitude_mode or altitude_ft is None:
-            return self.terrain_range[1], self.object_range[1], None
-        span = self.cruise_ft - self.ground_ft
-        factor = min(1.0, max(0.0, (float(altitude_ft) - self.ground_ft) / span))
-        return (self.terrain_range[0] + factor * (self.terrain_range[1] - self.terrain_range[0]),
-                self.object_range[0] + factor * (self.object_range[1] - self.object_range[0]),
-                factor)
-
-    def update(self, fps=None, altitude_ft=None):
-        """One sample. fps and altitude_ft may be None. Returns the detail to show, not a file write."""
-        if not self.active:
-            raise RuntimeError("Frame Hold is off.")
-        if fps is not None:
-            fps = float(fps)
-            if fps < 0:
-                raise ValueError("A frame rate cannot be negative.")
-        if altitude_ft is not None:
-            altitude_ft = float(altitude_ft)
-        t_cap, o_cap, factor = self._caps(altitude_ft)
-        terrain, objects = self.current
-        terrain, objects = min(terrain, t_cap), min(objects, o_cap)
-        notes = []
-        if fps is None:
-            notes.append("No frame rate yet, so detail was not moved for speed.")
-        elif fps < self.target * 0.9:
-            terrain = max(self.terrain_range[0], terrain - self.step)
-            objects = max(self.object_range[0], objects - self.step)
-            notes.append("Frames are under the target, so detail steps down.")
-        elif fps > self.target * 1.1:
-            terrain = min(t_cap, terrain + self.step)
-            objects = min(o_cap, objects + self.step)
-            notes.append("Frames are above the target, so detail can step up.")
-        else:
-            notes.append("Frames are close to the target, so detail stays.")
-        if self.altitude_mode and factor is None:
-            notes.append("Altitude was not provided, so the altitude rule is waiting.")
-        elif factor == 0:
-            notes.append("Near the ground, detail stays at the low end of your range.")
-        elif factor == 1:
-            notes.append("In cruise, detail may use the high end of your range.")
-        terrain, objects = round(terrain, 2), round(objects, 2)
-        self.current = (terrain, objects)
-        return self.note(" ".join(notes))
-
-    def note(self, reason):
-        terrain, objects = self.current
-        return {"terrain": terrain, "objects": objects,
-                "terrain_menu": int(round(terrain * 100)), "objects_menu": int(round(objects * 100)),
-                "reason": reason, "written": False}
-
-def frame_hold_block(sim_is_running):
-    """Why the list must not change, or None when the simulator is closed."""
-    if sim_is_running:
-        return "The simulator is running, so the list was not changed. Close it, then try again."
-    if sim_is_running is None:
-        return "SkyTune can't tell if the simulator is running. Close it, then try again."
-    return None
-
-def frame_hold_values(result, cfg):
-    """The two detail values that belong on the confirm list. Does not write the file."""
-    out = {}
-    index = getattr(cfg, "index", {}) or {}
-    if result and TERRAIN_LOD in index:
-        out[TERRAIN_LOD] = result["terrain"]
-    if result and OBJECT_LOD in index:
-        out[OBJECT_LOD] = result["objects"]
-    return out
-
 def change_summary_line(items, limit=3):
     """v1.3.1: one short plain line for the footer after Optimise, e.g.
     'Cloud quality High → Ultra, AI aircraft traffic Medium → Low and 4 more'. items = summarize_changes() output."""
@@ -2853,6 +2730,8 @@ def prefs_summary(aa, fg, traffic):
 # ---------------------------------------------------------------- API key storage (AI mode, optional)
 def config_dir(env=None):
     """%APPDATA%\\SkyTune on Windows, ~/.config/SkyTune elsewhere."""
+    if env is None and os.name == "nt":
+        return skytune_data_dir()
     env = os.environ if env is None else env
     if env.get("APPDATA"):
         base = env["APPDATA"]
@@ -3067,20 +2946,29 @@ def current_values(cfg):
 # ---- measured readouts pasted from the sim's own overlay (MSFS 2024 dev mode: Debug > Display FPS)
 # e.g. "51 fps, Limited by Graphics Queue, GPU 32.6 ms, main thread 25.4 ms, terrain/objects LOD 0.50".
 # A measurement beats any guess from symptoms, so diagnose_bottleneck weights it heavily.
-_OV_NUM = r"(\d{1,3}(?:[.,]\d{1,2})?)"
+_OV_NUM = r"(?<![\d.,])(\d{1,3}(?:[.,]\d{1,2})?)(?!\d|[.,]\d)"
 def parse_overlay(text):
-    """Return {} or a dict with any of: fps, limited ('GPU'|'CPU'), gpu_ms, main_ms, lod_floor (True when
+    """Return {} or a dict with any of: fps, limited ('GPU'|'CPU'|'Mixed'), gpu_ms, main_ms, lod_floor (True when
     LOD factor readouts of 0.5 are mentioned - Dynamic Settings has cut detail to its minimum)."""
     t = (text or "").lower().replace("\u2013", "-"); out = {}
     f = lambda s: float(s.replace(",", "."))
-    m = re.search(_OV_NUM + r"\s*fps\b", t) or re.search(r"\bfps\D{0,6}" + _OV_NUM, t)
+    m = re.search(_OV_NUM + r"[ \t]*fps\b", t) or re.search(r"\bfps[ \t:=~]*" + _OV_NUM, t)
     if m and 1 <= f(m.group(1)) <= 500: out["fps"] = f(m.group(1))
-    if re.search(r"limited\s+by\s+(the\s+)?(graphics\s+queue|gpu|graphics\s+card|graphics)\b|\bgpu[\s-]*(bound|limited)\b", t): out["limited"] = "GPU"
-    elif re.search(r"limited\s+by\s+(the\s+)?(main\s*thread|cpu|processor|main)\b|\b(cpu|main\s*thread)[\s-]*(bound|limited)\b", t): out["limited"] = "CPU"
-    m = re.search(r"\b(?:gpu|graphics)(?:\s+queue)?\D{0,12}?" + _OV_NUM + r"\s*ms\b", t)
-    if m: out["gpu_ms"] = f(m.group(1))
-    m = re.search(r"\bmain\s*thread\D{0,12}?" + _OV_NUM + r"\s*ms\b", t) or re.search(r"\b(?:cpu|mt)\D{0,8}?" + _OV_NUM + r"\s*ms\b", t)
-    if m: out["main_ms"] = f(m.group(1))
+    limits = []
+    for group, pattern in (
+        ("GPU", r"\blimited\s+by\s+(?:the\s+)?(?:graphics\s+queue|gpu|graphics\s+card|graphics)\b|\bgpu[\s-]*(?:bound|limited)\b"),
+        ("CPU", r"\blimited\s+by\s+(?:the\s+)?(?:main\s*thread|cpu|processor|main)\b|\b(?:cpu|main\s*thread)[\s-]*(?:bound|limited)\b"),
+    ):
+        if any(not re.search(r"\b(?:not|never)\s+(?:really\s+)?$", t[:m.start()]) for m in re.finditer(pattern, t)):
+            limits.append(group)
+    if limits:
+        out["limited"] = limits[0] if len(limits) == 1 else "Mixed"
+    timing = r"\b(?:[ \t]+(?:frame[ \t]+)?time)?[ \t:=~(]*" + _OV_NUM + r"[ \t]*ms\b"
+    for key, label in (("gpu_ms", r"\b(?:gpu|graphics)(?:[ \t]+queue)?"),
+                       ("main_ms", r"\b(?:main[ \t-]*thread|cpu|mt)")):
+        m = re.search(label + timing, t)
+        if m:
+            out[key] = f(m.group(1))
     if re.search(r"\b(lod|tlod|olod)\b[^.\n]{0,60}?\b0[.,]50?\b|\b0[.,]50?\b[^.\n]{0,20}\b(lod|tlod|olod)\b", t): out["lod_floor"] = True
     return out
 
@@ -3183,7 +3071,7 @@ def candidate_fixes(problems, ctx, hw, cur, locked=("aa", "fg", "traffic"), aske
         v = cur.get(p); return {p: target} if isinstance(v, (int, float)) and v < target else {}
     def better_tex_than(target):   # texture quality is inverted: 0 = Ultra
         v = cur.get("Graphics/Texture/Quality"); return {"Graphics/Texture/Quality": target} if isinstance(v, (int, float)) and v < target else {}
-    F.append(_fix("clear_shaders", "Clear shader caches (Fix stutters)", "Removes old shader and sim caches that cause stutters after driver or sim updates.",
+    F.append(_fix("clear_shaders", "Review caches for stutters", "See which shader and sim caches may help with persistent stutters after driver or sim updates.",
                   "High", "First flight loads slower", ("Cache",), ("stutter", "after_update", "popin"), tool="fix_stutters"))
     F.append(_fix("update_cleanup", "Run Update Cleanup", "Moves your add-ons aside (renamed, never deleted) and clears update leftovers – the quickest way to find a broken add-on.",
                   "High", "Add-ons off until you move them back · undoable", ("Add-ons",), ("crash", "after_update"), tool="update_cleanup"))
@@ -3331,7 +3219,7 @@ def assistant_diagnose(text, hw=None, cfg=None, goal=DEFAULT_GOAL, ctx=None, his
     Returns a dict the GUI renders and the AI mode receives as context."""
     selected = [p for p in (selected or ()) if p in PROBLEMS]
     alltext = " ".join(list(history) + [text or ""])
-    ov = parse_overlay(alltext)
+    ov = ctx["overlay"] if ctx and "overlay" in ctx else parse_overlay(alltext)
     rtext = alltext
     if ov:   # readout labels ("LOD factor 0.50", "frame time 19 ms") are numbers, not complaints
         rtext = re.sub(r"\b[to]?lod\b(\s*factors?)?(\s*readouts?)?", " ", rtext, flags=re.I)
@@ -3593,7 +3481,10 @@ def ai_diagnose(text, history=(), hw=None, cfg=None, goal=DEFAULT_GOAL, ctx=None
                  "HTTP %s" % e.code if isinstance(e, urllib.error.HTTPError) else _clean_str(e, 120) or e.__class__.__name__
         return dict(off, fallback_reason=reason)
     out = dict(off); out.update({k: v for k, v in res.items() if v})
-    out["source"] = "ai"; out["fixes"] = res["fixes"]
+    out["source"] = "ai"
+    # Only the local diagnosis can offer cleanup. The model can suggest graphics values.
+    cleanup = [fix for fix in off["fixes"] if fix.get("tool") == "fix_stutters"]
+    out["fixes"] = (cleanup + res["fixes"])[:6]
     if not res.get("bottleneck"): out["bottleneck"] = off["bottleneck"]
     return out
 
@@ -3722,7 +3613,10 @@ INGAME_CARDS = [
 
 def resource_path(name):
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(base, name)
+    path = os.path.join(base, name)
+    if name == "app.ico" and not os.path.isfile(path):
+        return os.path.join(base, "assets", name)
+    return path
 
 DEMO_HW = {"gpu": "NVIDIA GeForce RTX 3070 Ti", "vram_gb": 8.0, "vram_src": "registry qwMemorySize",
            "cpu": "AMD Ryzen 7 5800X 8-Core Processor", "cores": 8, "threads": 16, "ram_gb": 32,
@@ -3739,7 +3633,7 @@ def elide_middle(text, max_px, measure):
         else: hi = keep - 1
     return best
 
-def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simple", show_welcome=False, start_preset=None, open_clean=False, quiet_detect=False, goal=None, geometry=None, layout_check=None):
+def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simple", show_welcome=False, start_preset=None, open_clean=False, quiet_detect=False, goal=None, geometry=None, layout_check=None, config_path=None):
     import json, threading
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox
@@ -3747,17 +3641,11 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
     T = dict(THEME)
 
     make_dpi_aware()
-    if EXTRA is not None:
-        EXTRA.apply_theme(T)
-    root = tk.Tk(); root.title(EXTRA.title(VERSION) if EXTRA is not None else "SkyTune " + VERSION)
-    def _report_callback(_et, ev, _tb):
-        try:
-            if not root.winfo_exists():
-                return
-            messagebox.showerror(SHORT_NAME, plain_error(ev), parent=root)
-        except Exception:
-            pass
-    root.report_callback_exception = _report_callback
+    if EDITION == "pro":
+        T["primary"], T["primary_hi"], T["primary_pr"] = "#b45309", "#d97706", "#92400e"
+        T["accent"], T["accent_hi"], T["accent_dk"] = "#fbbf24", "#fde68a", "#b45309"
+        T["sel"], T["sel_text"] = "#78350f", "#fffbeb"
+    root = tk.Tk(); root.title("%s %s" % ("SkyTune Pro" if EDITION == "pro" else "SkyTune", VERSION))
     try:
         dpi = root.winfo_fpixels("1i"); root.tk.call("tk", "scaling", dpi / 72.0)
     except Exception: dpi = 96
@@ -3965,8 +3853,8 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
     trow = ttk.Frame(tbox, style="Header.TFrame"); trow.pack(anchor="w")
     ttk.Label(trow, text=APP_NAME, style="H1.TLabel").pack(side="left")
     ttk.Label(trow, text="v" + VERSION, style="Ver.TLabel").pack(side="left", padx=10)
-    if EXTRA is not None:
-        EXTRA.add_badge(trow, tk, F)
+    if EDITION == "pro":
+        tk.Label(trow, text=" PRO ", bg="#b45309", fg="#fffbeb", font=(F, 8, "bold")).pack(side="left")
     ttk.Label(tbox, text="Better-looking, smoother flights – one click, with automatic backups",
               style="Sub.TLabel").pack(anchor="w")
     right = ttk.Frame(hdr, style="Header.TFrame"); right.pack(side="right")
@@ -4008,7 +3896,7 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
     dot = tk.Label(sbar, text="●", bg=T["header"], fg=T["ok"], font=FONT_S); dot.pack(side="left", padx=(px(14), 0))
     spin = tk.Label(sbar, bg=T["header"], bd=0, padx=0, pady=0)            # shown instead of the dot while busy
     status_lbl = ttk.Label(sbar, textvariable=status, style="Status.TLabel"); status_lbl.pack(side="left")
-    ttk.Label(sbar, text="MSFS 2020/2024 · automatic backups in UserCfg_backups", style="StatusNote.TLabel").pack(side="right")
+    ttk.Label(sbar, text="MSFS 2020/2024 · settings backups in SkyTune AppData", style="StatusNote.TLabel").pack(side="right")
     def set_status(msg, kind="ok"):
         status.set(msg); dot.configure(fg={"ok": T["ok"], "warn": T["warn"], "err": T["danger"], "info": T["accent"]}[kind])
     BUSY = {"n": 0, "job": None, "k": 0}
@@ -4062,15 +3950,15 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
     autowrap(tk.Label(simban, bg="#3a1820", fg="#f7d4da", font=FONT_B, justify="left", wraplength=900, anchor="w",
                       text=SIM_BANNER_TEXT), simban, 200).pack(side="left", fill="x", pady=8)
     st["sim_locks"] = []
-    def sim_lock(w, tip=None):
+    def sim_lock(w, tip=None, ready=None):
         """Register a button that writes files: disabled (with an explanatory tooltip) while the sim runs."""
-        t_ = tip or getattr(w, "_skytip", None) or Tip(w, ""); st["sim_locks"].append((w, t_, t_.text)); apply_sim_lock(); return w
+        t_ = tip or getattr(w, "_skytip", None) or Tip(w, ""); st["sim_locks"].append((w, t_, t_.text, ready)); apply_sim_lock(); return w
     def apply_sim_lock():
         on = bool(st.get("sim"))
-        for w, t_, normal in list(st["sim_locks"]):
+        for w, t_, normal, ready in list(st["sim_locks"]):
             try:
-                if not w.winfo_exists(): st["sim_locks"].remove((w, t_, normal)); continue
-                w.state(["disabled"] if on else ["!disabled"]); t_.text = SIM_LOCK_TIP if on else normal
+                if not w.winfo_exists(): st["sim_locks"].remove((w, t_, normal, ready)); continue
+                w.state(["disabled"] if on or (ready and not ready()) else ["!disabled"]); t_.text = SIM_LOCK_TIP if on else normal
             except tk.TclError: pass
     def check_sim_now():
         set_status("Checking whether the sim is still running…", "info")
@@ -4166,10 +4054,9 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
     def remember(**kw):
         PREFS.update(kw); save_prefs(PREFS)
     def link(parent, text, cmd, tip=None):
-        l = tk.Label(parent, text=text, bg=T["card"], fg=T["accent"], font=(F, TYPE["hint"], "underline"), cursor="hand2", takefocus=1)
-        l.bind("<Button-1>", lambda e: cmd()); l.bind("<Return>", lambda e: cmd()); l.bind("<space>", lambda e: cmd())
+        l = tk.Label(parent, text=text, bg=T["card"], fg=T["accent"], font=(F, TYPE["hint"], "underline"), cursor="hand2")
+        l.bind("<Button-1>", lambda e: cmd())
         l.bind("<Enter>", lambda e: l.configure(fg=T["accent_hi"]), add="+"); l.bind("<Leave>", lambda e: l.configure(fg=T["accent"]), add="+")
-        l.bind("<FocusIn>", lambda e: l.configure(fg=T["accent_hi"]), add="+"); l.bind("<FocusOut>", lambda e: l.configure(fg=T["accent"]), add="+")
         if tip: Tip(l, tip)
         return l
     def badge(parent, text, kind):
@@ -4177,9 +4064,8 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
                   "cost": (T["card2"], T["text"])}[kind]
         return tk.Label(parent, text=" %s " % text, bg=bg, fg=fg, font=(F, 8, "bold"), padx=3, pady=1)
 
-    welcome_o, welcome_i = card(scol_l, "Start here", "1. Close the simulator.\n"
-                                "2. Click Check my PC, then pick what matters most.\n"
-                                "3. Read the list, click Optimise, then Yes, write. Cancel leaves the file alone.")
+    welcome_o, welcome_i = card(scol_l, "Welcome to SkyTune", "Three quick steps: check your PC, choose what matters, optimise. "
+                                "Close the sim first. Every change is backed up, so Undo is always one click.")
     ttk.Button(welcome_i, text="Got it", style="Secondary.TButton", command=lambda: dismiss_welcome()).grid(row=2, column=0, sticky="w", pady=(4, 0))
 
     # Step 1
@@ -4197,9 +4083,6 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
          "Check the hardware again (SkyTune remembers the last check on this PC for 30 days).").pack(anchor="w", pady=(2, 0))
     link(s1l, "Save diagnostic…", lambda: save_diagnostic(),
          "Writes a text note you choose, for troubleshooting. It is not uploaded and has no API key.").pack(anchor="w", pady=(2, 0))
-    link(s1l, "Help", lambda: open_help(), "Answers for the first run, a missing file, and why a setting was suggested.").pack(anchor="w", pady=(2, 0))
-    link(s1l, "Frame Hold…", lambda: open_frame_hold(),
-         "Work out terrain and object detail for a target frame rate. It does not change the simulator while it is running.").pack(anchor="w", pady=(2, 0))
     reco_var = tk.StringVar(value="Not checked yet.")
     autowrap(ttk.Label(ai2, textvariable=reco_var, style="Value.Card.TLabel", wraplength=int(300 * DPIF), justify="left"), ai2, 36).grid(row=3, column=0, sticky="w", pady=(10, 0))
     health_var = tk.StringVar(value="PC health: not read yet. This check does not change Windows.")
@@ -4286,14 +4169,14 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
         cfgv = current_values(st["cfg"]) if st.get("cfg") else {}
         hw = st.get("hw") or (dict(DEMO_HW) if demo_hw else None)
         kw = dict(hw=hw, cfg=cfgv, goal=goal_var.get(), ctx=st["ctx"], locked=locked)
-        if ai_on.get() and load_api_key()[0]:
+        st["ai_request"] = request = object()
+        key = load_api_key()[0] if ai_on.get() else None
+        if key:
             set_status("Asking the AI…", "info"); render([("info", "Thinking…")])
-            key = load_api_key()[0]
-            def work():
-                d = ai_diagnose(text, hist, edition=st.get("edition"), key=key, provider=PREFS["ai_provider"],
-                                base_url=PREFS["ai_base_url"], model=PREFS["ai_model"], selected=sel, **kw)
-                root.after(0, lambda: got(d))
-            threading.Thread(target=work, daemon=True).start()
+            ai_options = dict(edition=st.get("edition"), key=key, provider=PREFS["ai_provider"],
+                              base_url=PREFS["ai_base_url"], model=PREFS["ai_model"])
+            run_bg(lambda: ai_diagnose(text, hist, selected=sel, **ai_options, **kw),
+                   lambda d: got(d) if st.get("ai_request") is request else None)
         else:
             got(assistant_diagnose(text, history=hist, selected=sel, **kw))
     def got(d):
@@ -4360,7 +4243,7 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
         root.after_idle(rewrap)
     def start_over():
         for v in chip_vars.values(): v.set(False)
-        st.update(chat=[], said=[], ctx={}, diag=None, session=None, feedback=False, last_sel=[])
+        st.update(chat=[], said=[], ctx={}, diag=None, session=None, feedback=False, last_sel=[], ai_request=None)
         ask_var.set(""); upd_chip_hint(); render(); set_status("Cleared – pick what's bothering you, or just optimise.")
     st["start_over"] = start_over; st["chip_vars"] = chip_vars; st["chip_btns"] = chip_btns
 
@@ -4415,7 +4298,8 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
         for f in tools:
             if f["tool"] == "fix_stutters": fix_stutters()
             elif f["tool"] == "update_cleanup": update_cleanup()
-        if tools and not sets: st["feedback"] = True; render()
+        if any(f["tool"] == "update_cleanup" for f in tools) and not sets:
+            st["feedback"] = True; render()
     def feedback(verdict):
         sess = st.get("session")
         if not sess: return
@@ -4631,8 +4515,8 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
          "Save this setup and use it again on this PC. Using a profile only prepares changes.").pack(side="left")
     link(link_row, "Review backups…", lambda: backups_dialog(),
          "See the before/after difference for each backup, then restore one if you want.").pack(side="left", padx=(14, 0))
-    if EXTRA is not None:
-        EXTRA.add_controls(link_row, {
+    if EDITION == "pro" and PRO is not None:
+        PRO.add_controls(link_row, {
             "root": root, "T": T, "link": link, "edition": lambda: st.get("edition") or "2024",
             "version": VERSION, "restore_latest": lambda: restore(True),
             "restore_path": lambda src: restore(False, src=src),
@@ -4640,6 +4524,8 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
             "read_review": read_change_review, "backup_label": backup_label,
             "cfg_path": lambda: st.get("path"),
         })
+    else:
+        tk.Label(link_row, text="Available in SkyTune Pro", bg=T["card"], fg=T["muted"], font=FONT_S).pack(side="left", padx=(14, 0))
     summary = tk.Text(si, height=6, width=40, bg=T["card"], fg=T["text"], relief="flat", font=FONT, wrap="word",
                       highlightthickness=0, padx=2, pady=4, cursor="arrow")
     summary.grid(row=6, column=0, sticky="nsew"); si.rowconfigure(6, weight=1); si.columnconfigure(0, weight=1)
@@ -4668,21 +4554,22 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
     result_lbl.pack(side="left", padx=(0, 10), fill="x", expand=True)
     autowrap(result_lbl, footer, 520); result_tip = Tip(result_lbl, "")
     def optimise():
-        if not st.get("cfg"): autodetect()
-        if not st.get("cfg"): return
+        if not st.get("cfg"):
+            autodetect_async(then=optimise)
+            return
         if not st.get("hw") and not st.get("staged") and not (st.get("active_profile") or {}).get("name"):
             set_status("Checking your PC first…", "info"); auto_detect(popup=False, then=apply); return
         apply()
 
     # My preferences (collapsed)
-    prefs_card, prefs_inner = card(scol_r); prefs_card.pack(fill="x", pady=(14, 0))
-    phead = ttk.Frame(prefs_inner, style="Card.TFrame"); phead.grid(row=0, column=0, sticky="we"); prefs_inner.columnconfigure(0, weight=1)
+    pro, pri = card(scol_r); pro.pack(fill="x", pady=(14, 0))
+    phead = ttk.Frame(pri, style="Card.TFrame"); phead.grid(row=0, column=0, sticky="we"); pri.columnconfigure(0, weight=1)
     ptoggle = tk.Label(phead, text="▸  My preferences", bg=T["card"], fg=T["accent"], font=(F, 11, "bold"), cursor="hand2")
     ptoggle.pack(side="left")
     psum = tk.StringVar()
-    psum_lbl = autowrap(tk.Label(prefs_inner, textvariable=psum, bg=T["card"], fg=T["muted"], font=FONT_S, justify="left", anchor="w", wraplength=400), prefs_inner, 36)
+    psum_lbl = autowrap(tk.Label(pri, textvariable=psum, bg=T["card"], fg=T["muted"], font=FONT_S, justify="left", anchor="w", wraplength=400), pri, 36)
     psum_lbl.grid(row=1, column=0, sticky="w", pady=(4, 0))
-    pbody = ttk.Frame(prefs_inner, style="Card.TFrame")
+    pbody = ttk.Frame(pri, style="Card.TFrame")
     def show_prefs(open_):
         ptoggle.configure(text=("▾" if open_ else "▸") + "  My preferences")
         if open_: pbody.grid(row=2, column=0, sticky="we", pady=(8, 0))
@@ -4773,9 +4660,9 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
     # Tools
     clo, cli = card(scol_r, "Tools"); clo.pack(fill="x", pady=(14, 0)); cli.columnconfigure(1, weight=1)
     fx = ttk.Button(cli, text="⚡  Fix stutters", style="Secondary.TButton", command=lambda: fix_stutters()); fx.grid(row=2, column=0, sticky="we", pady=(6, 0))
-    autowrap(ttk.Label(cli, text="Clears old caches that cause stutters.", style="Muted.Card.TLabel", wraplength=260), cli, 200).grid(row=2, column=1, sticky="w", padx=10, pady=(6, 0))
-    Tip(fx, "Clears the sim cache folder and the Windows, NVIDIA and AMD shader caches that often cause stutters after driver or sim updates.\n"
-            "Asks first and shows the total size. Your first flight afterwards loads slower while shaders rebuild.")
+    autowrap(ttk.Label(cli, text="Review cache suggestions for persistent stutters.", style="Muted.Card.TLabel", wraplength=260), cli, 200).grid(row=2, column=1, sticky="w", padx=10, pady=(6, 0))
+    Tip(fx, "Opens the cache checklist with a recommendation based on the caches found on this PC. "
+            "Review the size and confirm clearing. The next flight may be slower while shaders rebuild.")
     uc = ttk.Button(cli, text="↻  Update Cleanup", style="Secondary.TButton", command=lambda: update_cleanup())
     uc.grid(row=3, column=0, sticky="we", pady=(8, 0))      # v1.3.1: no fixed width (was cut off as "Update Cleanu")
     st["tool_buttons"] = (fx, uc)
@@ -4784,27 +4671,35 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
             "optionally resets graphics, clears shader caches and rebuilds scenery indexes. Shows every step first. Fully undoable.")
     sim_lock(fx); sim_lock(uc)
     tl = ttk.Frame(cli, style="Card.TFrame"); tl.grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
-    link(tl, "Choose caches…", lambda: open_cleaner(), "Pick exactly which caches to clear.").pack(side="left")
+    link(tl, "Choose caches…", lambda: open_cleaner(), "Get a cleanup recommendation or choose caches yourself.").pack(side="left")
     link(tl, "Undo Update Cleanup", lambda: undo_cleanup(), "Moves your add-ons back and restores your settings.").pack(side="left", padx=(14, 0))
 
 
     # ================= cache cleaner =================
-    def build_cleaner(parent, compact=False):
-        items = resolve_cache_items(sim_version=st.get("edition"))
-        rows, vars_ = [], {}
-        o, i = card(parent, "Clean up caches", "Clear temporary and shader caches. Never touches your settings, add-ons "
-                    "(Community), official content, logbook or saved flights.")
+    def build_cleaner(parent, compact=False, reason=""):
+        items = resolve_cache_items(sim_version=st.get("edition"), cfg_path=st.get("path"))
+        rows, vars_, checkboxes = [], {}, {}
+        o, i = card(parent, "Clean up caches", "Get a local recommendation or choose individual caches to review.")
         o.pack(fill="both", expand=True)
         total_var = tk.StringVar(value="Measuring…")
-        r = 2
-        missing = [it for it in items if not it["exists"]]
+        reason_var = tk.StringVar(value=reason)
+        advice_var = tk.StringVar(value="Measuring caches…")
+        guide = ttk.Frame(i, style="Card.TFrame")
+        guide.grid(row=2, column=0, columnspan=3, sticky="we", pady=(4, 0))
+        ttk.Label(guide, text="What are you fixing?", style="Card.TLabel").pack(side="left", padx=(0, 8))
+        reason_box = ttk.Combobox(guide, textvariable=reason_var, values=CLEANUP_REASONS, state="readonly", width=24)
+        reason_box.pack(side="left")
+        autowrap(ttk.Label(i, textvariable=advice_var, style="Muted.Card.TLabel", wraplength=520, justify="left"), i, 40).grid(
+            row=3, column=0, columnspan=3, sticky="we", pady=(4, 6))
+        r = 4
         for it in [x for x in items if x["exists"]]:
-            v = tk.BooleanVar(value=it["default"] and it["exists"]); vars_[it["id"]] = v
+            v = tk.BooleanVar(value=False); vars_[it["id"]] = v
             cb = ttk.Checkbutton(i, text=it["title"], variable=v, style="Card.TCheckbutton",
                                  command=lambda: update_total())
+            checkboxes[it["id"]] = cb
+            cb.state(["disabled"])
             cb.grid(row=r, column=0, sticky="w", pady=(6, 0))
-            if not it["exists"]: cb.state(["disabled"])
-            sz = tk.StringVar(value="not found" if not it["exists"] else "…")
+            sz = tk.StringVar(value="…")
             ttk.Label(i, textvariable=sz, style="Value.Card.TLabel", width=10).grid(row=r, column=1, sticky="e", padx=8)
             ttk.Label(i, text=("⚡ stutter fix · " if it.get("stutter") else "") + it["edition"],
                       style="Muted.Card.TLabel").grid(row=r, column=2, sticky="w")
@@ -4813,57 +4708,99 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
             Tip(cb, it["explain"] + ("\n\nLinked to stutters when stale or corrupt – source: " + it["stutter"] if it.get("stutter") else "")
                 + "\n\n" + it["path"])
             rows.append((it, v, sz)); r += 2
-        if missing:
-            ttk.Label(i, text="Not on this PC (skipped): " + ", ".join(x["title"] for x in missing), style="Muted.Card.TLabel",
-                      wraplength=600, justify="left").grid(row=r, column=0, columnspan=3, sticky="w", pady=(10, 0)); r += 1
         if not rows:
             ttk.Label(i, text="No caches found – nothing to clean.", style="Card.TLabel").grid(row=r, column=0, sticky="w"); r += 1
         autowrap(ttk.Label(i, text=CACHE_SAFE_NOTE, style="Ok.Card.TLabel", wraplength=600, justify="left"), i, 40).grid(
             row=r, column=0, columnspan=3, sticky="w", pady=(10, 0)); r += 1
         i.columnconfigure(0, weight=1)
-        sizes = {}
+        sizes, scanning = {}, True
+        def selected():
+            return [it for it, v, _ in rows if v.get() and sizes.get(it["id"], 0) > 0]
         def update_total():
-            tick = [it for it, v, _ in rows if v.get()]
-            total_var.set(cache_total_text(len(tick), sum(sizes.get(it["id"], 0) for it in tick),
-                                           measuring=any(it["id"] not in sizes for it in tick)))
-        def measure():
-            for it, v, sz in rows:
-                if it["exists"]:
-                    n = path_size(it["path"]); sizes[it["id"]] = n
-                    root.after(0, lambda sz=sz, n=n: sz.set(human_size(n)))
-            root.after(0, update_total)
-        threading.Thread(target=measure, daemon=True).start()
+            tick = selected()
+            total_var.set(cache_total_text(len(tick), sum(sizes[it["id"]] for it in tick), measuring=scanning))
+            apply_sim_lock()
+        def recommend(_=None):
+            if scanning:
+                return
+            ids, note = recommend_cleanup(reason_var.get(), items, sizes, (st.get("hw") or {}).get("gpu"))
+            for item_id, var in vars_.items():
+                var.set(item_id in ids)
+            advice_var.set(note)
+            update_total()
+        reason_box.bind("<<ComboboxSelected>>", recommend)
+        def measure(initial=False):
+            nonlocal scanning
+            if not o.winfo_exists():
+                return
+            scanning = True
+            update_total()
+            def finish(measured):
+                nonlocal scanning
+                if not o.winfo_exists():
+                    return
+                sizes.update(measured)
+                scanning = False
+                for it, var, size_var in rows:
+                    n = sizes[it["id"]]
+                    size_var.set(human_size(n))
+                    checkboxes[it["id"]].state(["!disabled"] if n else ["disabled"])
+                    if not n:
+                        var.set(False)
+                if initial:
+                    recommend()
+                else:
+                    update_total()
+            run_bg(lambda: {it["id"]: path_size(it["path"]) for it, _, _ in rows}, finish)
         foot = ttk.Frame(i, style="Card.TFrame"); foot.grid(row=r, column=0, columnspan=3, sticky="we", pady=(14, 0))
         ttk.Label(foot, textvariable=total_var, style="Total.Card.TLabel").pack(side="left")
         def do_clear():
-            sel = [it for it, v, _ in rows if v.get() and it["exists"]]
+            sel = selected()
             if not sel: set_status("Tick at least one item to clear.", "warn"); return
-            run_clear(sel, items, sizes, done=lambda: threading.Thread(target=measure, daemon=True).start())
+            run_clear(sel, items, sizes, done=measure)
         cb_ = ttk.Button(foot, text="Clear selected", style="Danger.TButton", command=do_clear); cb_.pack(side="right")
-        sim_lock(cb_, Tip(cb_, "Deletes the ticked caches after asking you."))
+        sim_lock(cb_, Tip(cb_, "Review and confirm the selected caches."),
+                 ready=lambda: not scanning and not st.get("cleanup_busy") and bool(selected()))
         st["cache_total"] = total_var
+        measure(initial=True)
         return o
 
-    def run_clear(sel, items, sizes, title="Clear", done=None):
+    def run_clear(sel, items, sizes, done=None):
         if not sel: set_status("Nothing to clear.", "warn"); return False
+        if st.get("cleanup_busy"): return False
         if not sim_check(): return False
         tot = sum(sizes.get(it["id"], 0) for it in sel)
-        if not messagebox.askyesno(SHORT_NAME, "%s %d item%s (%s)?\n\n%s\n\nYour first flight afterwards will load "
-                                   "slower while shaders and caches rebuild. Files in use are skipped safely." %
-                                   (title, len(sel), "" if len(sel) == 1 else "s", human_size(tot),
-                                    "\n".join("• " + it["title"] for it in sel))): return False
+        if not messagebox.askyesno(SHORT_NAME, "Clear %d cache%s (about %s)?\n\n%s\n\nThe sim may need to rebuild or "
+                                   "download cache data on your next flight." %
+                                   (len(sel), "" if len(sel) == 1 else "s", human_size(tot),
+                                    "\n".join("• " + it["title"] for it in sel)), default="no"): return False
+        if not sim_check(): return False
+        st["cleanup_busy"] = True
+        apply_sim_lock()
         def work():                                 # v1.3.2: deleting thousands of files no longer freezes the window
-            freed = deleted = 0; skipped = []
+            freed = deleted = skipped = refused = 0
             for it in sel:
-                res = clear_item(it, items); freed += res["freed"]; deleted += res["deleted"]; skipped += res["skipped"] + res["refused"]
-            return freed, deleted, skipped
-        def fin(r_):
-            freed, deleted, skipped = r_
-            msg = "Freed %s (%d files)." % (human_size(freed), deleted)
-            if skipped: msg += "\n\n%d file(s) were in use and were skipped – that's normal. Restart Windows and run it again to get them." % len(skipped)
-            set_status("Caches cleared – " + msg.split("\n")[0]); messagebox.showinfo(SHORT_NAME, "Done! " + msg)
+                res = clear_item(it, items)
+                freed += res["freed"]; deleted += res["deleted"]
+                skipped += len(res["skipped"]); refused += len(res["refused"])
+            return freed, deleted, skipped, refused
+        def finish():
+            st["cleanup_busy"] = False
             if done: done()
-        run_bg(work, fin, "Clearing caches…")
+            apply_sim_lock()
+        def fin(r_):
+            freed, deleted, skipped, refused = r_
+            msg = "Removed %d file%s (%s of cache data)." % (deleted, "" if deleted == 1 else "s", human_size(freed))
+            set_status(msg, "warn" if skipped or refused else "ok")
+            if skipped: msg += "\n\n%d in-use or inaccessible entries were skipped." % skipped
+            if refused: msg += "\n\n%d protected or redirected entries were left alone." % refused
+            messagebox.showinfo(SHORT_NAME, msg)
+            finish()
+        def fail(error):
+            finish()
+            set_status("Cleanup stopped. Check the refreshed list before trying again.", "err")
+            messagebox.showerror(SHORT_NAME, "Cleanup stopped:\n\n%s" % error)
+        run_bg(work, fin, "Clearing caches…", fail)
         return True
 
 
@@ -4937,13 +4874,12 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
             set_status("Undo failed – see log.", "err"); messagebox.showerror(SHORT_NAME, "Couldn't undo:\n\n%s" % r["error"])
 
     def fix_stutters():
-        items = resolve_cache_items(sim_version=st.get("edition")); sel = stutter_fix_items(items)
-        if not sel:
-            messagebox.showinfo(SHORT_NAME, "No stutter-related caches found on this PC – nothing to clear."); return
-        run_bg(lambda: {it["id"]: path_size(it["path"]) for it in sel},          # v1.3.2: sizes measured off the UI thread
-               lambda sizes: run_clear(sel, items, sizes, title="Fix stutters: clear"), "Measuring caches…")
+        open_cleaner(CLEANUP_REASONS[0])
 
-    def open_cleaner():
+    def open_cleaner(reason=""):
+        old = st.get("cleaner_dlg")
+        if old and old.winfo_exists():
+            old.destroy()
         dlg = tk.Toplevel(root); dlg.title("Clean up caches – SkyTune"); dlg.configure(bg=T["bg"]); dlg.transient(root)
         try: dlg.iconbitmap(resource_path("app.ico")) if os.name == "nt" else None
         except Exception: pass
@@ -4955,7 +4891,7 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
         cv = tk.Canvas(body, bg=T["bg"], highlightthickness=0); sb = ttk.Scrollbar(body, command=cv.yview)
         cv.configure(yscrollcommand=sb.set); cv.pack(side="left", fill="both", expand=True)
         wrap = ttk.Frame(cv, padding=16); win = cv.create_window((0, 0), window=wrap, anchor="nw")
-        build_cleaner(wrap, compact=True)
+        build_cleaner(wrap, compact=True, reason=reason)
         def fit(_e=None):
             cv.itemconfigure(win, width=cv.winfo_width()); cv.configure(scrollregion=(0, 0, 0, wrap.winfo_reqheight()))
             if wrap.winfo_reqheight() > cv.winfo_height() + 1:
@@ -5011,20 +4947,9 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
                 summary.insert("end", "Nothing to change – your settings already match.\n\nPick a preset, use a saved profile, or run Auto-detect.", "muted")
             else:
                 summary.insert("end", "%d setting%s will change:\n\n" % (len(ch), "" if len(ch) == 1 else "s"), "head")
-                why = {}
-                try:
-                    hw = dict(st.get("hw") or {})
-                    hz = (st.get("health") or {}).get("refresh_hz")
-                    if not hw.get("refresh_hz"):
-                        hw["refresh_hz"] = hz
-                    why = change_reasons(st["cfg"], collect(), hw, res_opt.get())
-                except Exception:
-                    why = {}
                 for label, old, new in ch:
                     summary.insert("end", "• %s  " % label); summary.insert("end", old, "old")
                     summary.insert("end", "  →  "); summary.insert("end", new + "\n", "new")
-                    if why.get(label):
-                        summary.insert("end", "  %s\n" % why[label], "muted")
                 summary.insert("end", "\nSkyTune asks before writing. A backup is made first.", "muted")
         summary.config(state="disabled")
 
@@ -5267,11 +5192,20 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
             messagebox.showinfo(SHORT_NAME, "Your simulator settings file is %s:\n%s\n\nStart the simulator once, wait for the main "
                                 "menu, then quit it normally – it writes a fresh file. Then click “Find file”." % (prob, p))
             return
-        try: st["cfg"] = UserCfg.load(p); st["path"] = p
+        try: cfg = UserCfg.load(p)
         except Exception as e:
-            messagebox.showerror(APP_NAME, "That file could not be read.\n\n%s\n\nNext: pick UserCfg.opt with Browse, or start the simulator once and quit so it writes a fresh file." % plain_error(e))
-            set_status("That settings file could not be read.", "err"); return
-        remember_cfg(p)
+            messagebox.showerror(APP_NAME, "Could not parse %s:\n%s" % (p, e)); set_status("Parse error.", "err"); return
+        if st.get("pending"):
+            hide_confirm_bar()
+            result_var.set("Review this settings file before applying changes.")
+        changed_install = st.get("path") != p
+        if changed_install:
+            st["ai_request"] = None
+            st["staged"] = None
+            dlg = st.get("cleaner_dlg")
+            if dlg and dlg.winfo_exists():
+                dlg.destroy()
+        st["cfg"], st["path"] = cfg, p
         st["edition"] = detect_simulator_version(p, st["cfg"])
         st["active_profile"] = None
         refresh_creator_row()
@@ -5281,6 +5215,12 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
         refresh_health()
         path_var.set(p); build_rows()
         apply_gpu_limits((st.get("hw") or {}).get("gpu"))
+        if changed_install:
+            if st.get("hw"):
+                show_reco(st["hw"], popup=False)
+            else:
+                on_choice()
+                if tr_all.get() != "SkyTune decides": on_traffic()
         edition_label = {"2020": "MSFS 2020", "2024": "MSFS 2024", "unknown": "compatible/unknown MSFS config"}.get(st["edition"], "MSFS")
         set_status("Loaded %s (%d supported settings)" % (edition_label, sum(1 for x in SETTINGS if x[0] in st["cfg"].index)))
         refresh_summary()
@@ -5288,11 +5228,16 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
             for child in clean_tab.winfo_children(): child.destroy()
             build_cleaner(clean_tab); st["cleaner_built"] = True
 
-    def choose_detected_config(found):
+    def choose_detected_config(found, then=None):
         if not found: return
+        def accept_path(label, path):
+            load(path)
+            if st.get("path") == path:
+                set_status("Selected %s – %s" % (label, path))
+                if then: then()
         if len(found) == 1:
-            label, path = found[0]; load(path)
-            set_status("Found %s. Next: click Check my PC. Nothing is written until you confirm." % label); return
+            accept_path(*found[0])
+            return
         dlg = tk.Toplevel(root); dlg.title("Choose simulator installation"); dlg.configure(bg=T["bg"]); dlg.transient(root)
         wrap = ttk.Frame(dlg, padding=16); wrap.pack(fill="both", expand=True)
         ttk.Label(wrap, text="More than one MSFS settings file was found.", style="CardTitle.TLabel").pack(anchor="w")
@@ -5304,140 +5249,35 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
         def accept(_=None):
             choice = lb.curselection()
             if not choice: return
-            label, path = found[choice[0]]; dlg.destroy(); load(path); set_status("Selected %s – %s" % (label, path))
+            choice_ = found[choice[0]]; dlg.destroy(); accept_path(*choice_)
         bb = ttk.Frame(wrap); bb.pack(fill="x", pady=(10, 0))
         ttk.Button(bb, text="Cancel", style="Secondary.TButton", command=dlg.destroy).pack(side="right")
         ttk.Button(bb, text="Use selected install", style="Primary.TButton", command=accept).pack(side="right", padx=8)
         lb.bind("<Double-Button-1>", accept)
         dlg.geometry("820x340")
 
-    def autodetect_async():
+    def autodetect_async(startup=False, then=None):
         """v1.3.2: 'Find file' scans the usual places (and Steam libraries) on a worker thread."""
+        if then:
+            st["detect_next"] = then
+        if st.get("detect_job"):
+            return
+        st["detect_job"] = True
+        path_before = st.get("path")
         try: find_btn.state(["disabled"])
         except tk.TclError: pass
         def done(found):
+            st["detect_job"] = False
+            next_action = st.pop("detect_next", None)
             try: find_btn.state(["!disabled"])
             except tk.TclError: pass
-            autodetect(found)
-        run_bg(detect_usercfgs, done, "Looking for your settings file…", lambda e: (find_btn.state(["!disabled"]), autodetect([])))
-    def autodetect(found=None):
-        found = detect_usercfgs() if found is None else found
-        if found: choose_detected_config(found)
-        else:
-            set_status("No settings file yet. Next: start the sim once, quit it, then click Find file. Or use Browse.", "warn")
-            messagebox.showinfo(APP_NAME, "SkyTune couldn't find a UserCfg.opt for MSFS 2020 or 2024.\n\n"
-                                "Next: start the simulator, reach the main menu, and quit. Then click Find file.\n"
-                                "If the sim is installed in a custom folder, click Browse and pick UserCfg.opt.")
-
-    def open_help():
-        dlg = tk.Toplevel(root); dlg.title("Help – SkyTune"); dlg.configure(bg=T["bg"]); dlg.transient(root)
-        dlg.geometry("720x560+%d+%d" % (root.winfo_rootx() + 80, root.winfo_rooty() + 40))
-        wrap = ttk.Frame(dlg, padding=16); wrap.pack(fill="both", expand=True)
-        ttk.Label(wrap, text="Help", style="CardTitle.TLabel").pack(anchor="w")
-        ttk.Label(wrap, text="Three steps. Nothing is written until you click Yes, write.", style="Muted.Card.TLabel").pack(anchor="w", pady=(2, 8))
-        box = tk.Text(wrap, wrap="word", bg=T["card"], fg=T["text"], font=FONT, relief="flat", padx=12, pady=10, highlightthickness=0)
-        box.pack(fill="both", expand=True)
-        for title, body in HELP_PAGES:
-            box.insert("end", title + "\n", "head")
-            box.insert("end", body + "\n\n")
-        box.tag_configure("head", font=(F, 12, "bold"), foreground=T["accent_hi"])
-        box.config(state="disabled")
-        ttk.Button(wrap, text="Close", style="Secondary.TButton", command=dlg.destroy).pack(anchor="e", pady=(10, 0))
-        dlg.bind("<Escape>", lambda e: dlg.destroy())
-    root.bind("<Alt-h>", lambda e: open_help()); root.bind("<Alt-H>", lambda e: open_help())
-
-    def open_frame_hold():
-        if not st.get("cfg"):
-            messagebox.showinfo(SHORT_NAME, "Load your UserCfg.opt first. Click Find file, or Browse.")
-            return
-        cfg = st["cfg"]
-        if TERRAIN_LOD not in cfg.index and OBJECT_LOD not in cfg.index:
-            messagebox.showinfo(SHORT_NAME, "This settings file has no terrain or object detail line SkyTune can use.")
-            return
-        def num(path, default):
-            raw = cfg.get(path)
-            try: return float(raw)
-            except (TypeError, ValueError): return default
-        hold = FrameHold()
-        hold.start(num(TERRAIN_LOD, 1.0), num(OBJECT_LOD, 1.0))
-        dlg = tk.Toplevel(root); dlg.title("Frame Hold – SkyTune"); dlg.configure(bg=T["bg"]); dlg.transient(root)
-        dlg.geometry("640x560+%d+%d" % (max(0, root.winfo_rootx() + 70), max(0, root.winfo_rooty() + 30)))
-        wrap = ttk.Frame(dlg, padding=16); wrap.pack(fill="both", expand=True)
-        ttk.Label(wrap, text="Frame Hold", style="CardTitle.TLabel").pack(anchor="w")
-        ttk.Label(wrap, text=FRAME_HOLD_WARNING, style="Muted.Card.TLabel", wraplength=590, justify="left").pack(anchor="w", pady=(6, 10))
-        form = ttk.Frame(wrap); form.pack(fill="x")
-        fields = {}
-        def add_row(row, label, key, value):
-            ttk.Label(form, text=label).grid(row=row, column=0, sticky="w", pady=2)
-            var = tk.StringVar(value=value)
-            ttk.Entry(form, textvariable=var, width=12).grid(row=row, column=1, sticky="w", padx=(8, 0))
-            fields[key] = var
-        add_row(0, "Target frames per second", "target", "30")
-        add_row(1, "Terrain detail minimum (10–800)", "tlo", "50")
-        add_row(2, "Terrain detail maximum (10–800)", "thi", "200")
-        add_row(3, "Object detail minimum (10–400)", "olo", "50")
-        add_row(4, "Object detail maximum (10–400)", "ohi", "150")
-        add_row(5, "Ground altitude, feet", "ground", "2000")
-        add_row(6, "Cruise altitude, feet", "cruise", "10000")
-        alt_on = tk.BooleanVar(value=False)
-        ttk.Checkbutton(form, text="Lower detail near the ground, higher detail in cruise", variable=alt_on).grid(row=7, column=0, columnspan=2, sticky="w", pady=(6, 2))
-        add_row(8, "Frame rate you see now (blank if unknown)", "fps", "")
-        add_row(9, "Altitude now, feet (blank if unknown)", "altitude", "")
-        result = tk.StringVar(value="Enter a frame rate when you have one. SkyTune will not guess.")
-        ttk.Label(wrap, textvariable=result, style="Card.TLabel", wraplength=590, justify="left").pack(anchor="w", pady=(10, 6))
-        latest = {"value": None}
-        def blank(key):
-            text = fields[key].get().strip()
-            return None if text == "" else text
-        def calculate():
-            try:
-                session = FrameHold(target_fps=fields["target"].get(),
-                                    terrain=(float(fields["tlo"].get()) / 100.0, float(fields["thi"].get()) / 100.0),
-                                    objects=(float(fields["olo"].get()) / 100.0, float(fields["ohi"].get()) / 100.0),
-                                    altitude_mode=bool(alt_on.get()),
-                                    ground_ft=fields["ground"].get(), cruise_ft=fields["cruise"].get())
-                session.start(hold.original[0], hold.original[1])
-                session.current = hold.current
-                sample = session.update(fps=blank("fps"), altitude_ft=blank("altitude"))
-            except (TypeError, ValueError) as exc:
-                result.set(plain_error(exc)); return
-            hold.current = session.current
-            hold.terrain_range, hold.object_range = session.terrain_range, session.object_range
-            hold.target, hold.altitude_mode = session.target, session.altitude_mode
-            hold.ground_ft, hold.cruise_ft, hold.step = session.ground_ft, session.cruise_ft, session.step
-            latest["value"] = sample
-            result.set("Terrain detail %d. Object detail %d. %s Nothing is written yet." % (
-                sample["terrain_menu"], sample["objects_menu"], sample["reason"]))
-        def use_values():
-            if latest["value"] is None:
-                result.set("Calculate first. Nothing was written."); return
-            blocked = frame_hold_block(sim_running())
-            if blocked:
-                result.set(blocked)
-                return
-            chosen = frame_hold_values(latest["value"], st["cfg"])
-            if not chosen:
-                result.set("This file has no terrain or object detail line to fill."); return
-            for path, value in chosen.items():
-                set_var(path, value)
-            refresh_summary()
-            result.set("Those numbers are on the list. Click Optimise, then Yes, write. Nothing is written yet.")
-        def close():
-            hold.stop()
-            if st.get("cfg"):
-                for path in (TERRAIN_LOD, OBJECT_LOD):
-                    raw = st["cfg"].get(path)
-                    if raw is None: continue
-                    try: set_var(path, float(raw))
-                    except ValueError: set_var(path, raw)
-                refresh_summary()
-            dlg.destroy()
-        buttons = ttk.Frame(wrap); buttons.pack(fill="x", pady=(8, 0))
-        ttk.Button(buttons, text="Calculate", style="Primary.TButton", command=calculate).pack(side="left")
-        ttk.Button(buttons, text="Use these values", command=use_values).pack(side="left", padx=(8, 0))
-        ttk.Button(buttons, text="Close", style="Secondary.TButton", command=close).pack(side="right")
-        dlg.protocol("WM_DELETE_WINDOW", close)
-        dlg.bind("<Escape>", lambda e: close())
+            if st.get("path") != path_before:
+                return  # Browse already selected a file while detection ran.
+            if found:
+                choose_detected_config(found, then=next_action)
+            else:
+                set_status("UserCfg.opt not found. Browse for it or launch MSFS once and quit normally.", "warn")
+        run_bg(detect_usercfgs, done, None if startup else "Looking for your settings file…", lambda _: done([]))
 
     def browse():
         p = filedialog.askopenfilename(title="Select UserCfg.opt", filetypes=[("UserCfg", "*.opt"), ("All", "*.*")])
@@ -5458,11 +5298,16 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
     def auto_detect(popup=True, then=None, fresh=False):
         """v1.3.2: uses the remembered check from this PC (instant) unless fresh=True ('Re-check'); a real check runs
         on a worker thread with a spinner, so the window stays responsive while Windows is asked about the hardware."""
+        if st.get("hw_job"):
+            if then:
+                st["hw_next"] = then
+            return
         if not demo_hw and not fresh:
             hw_, when_ = load_hw_cache()
             if hw_:
                 st["hw_when"] = when_; show_reco(hw_, popup=popup); then and then(); return
-        if st.get("hw_job"): return                  # a check is already running – its result will show up
+        if then:
+            st["hw_next"] = then
         st["hw_job"] = True; reco_var.set("Checking your PC…")
         try: check_btn.state(["disabled"])
         except (NameError, tk.TclError): pass
@@ -5471,13 +5316,15 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
             try: check_btn.state(["!disabled"])
             except (NameError, tk.TclError): pass
             if not demo_hw: save_hw_cache(hw); st["hw_when"] = datetime.datetime.now()
-            show_reco(hw, popup=popup); then and then()
+            show_reco(hw, popup=popup)
+            next_action = st.pop("hw_next", None)
+            if next_action: next_action()
         def fail(e):
             st["hw_job"] = False
+            st.pop("hw_next", None)
             try: check_btn.state(["!disabled"])
             except (NameError, tk.TclError): pass
-            reco_var.set("Couldn't check this PC. Next: click “Wrong graphics card?” and pick it.")
-            set_status(plain_error(e), "err")
+            reco_var.set("Couldn't check this PC – use “Wrong graphics card?” to pick it."); set_status("Hardware check failed: %s" % e, "err")
         run_bg(lambda: dict(DEMO_HW) if demo_hw else detect_hardware(), done, "Checking your PC…", fail)
 
     def show_reco(hw, popup=True):
@@ -5485,7 +5332,8 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
         preset, values, score, reasons, tech = plan(hw, goal_var.get())
         disp = "Balanced" if preset == "Balanced-30" else preset
         apply_gpu_limits(hw.get("gpu"))
-        load_preset(preset, values=values)
+        if not (st.get("staged") or st.get("creator") or st.get("active_profile")):
+            load_preset(preset, values=values)
         bits = [hw.get("gpu") or "Unknown graphics card"]
         if hw.get("vram_gb"): bits[0] += " (%g GB)" % round(hw["vram_gb"], 1)
         if hw.get("cpu"): bits.append(hw["cpu"])
@@ -5543,13 +5391,13 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
         ttk.Button(w, text="Use this card", style="Primary.TButton", command=ok).pack(side="right", pady=(12, 0))
 
     def sim_check():
-        r = sim_running()
+        r = True if "--sim-running" in sys.argv else sim_running()
         if r:
             set_status("Microsoft Flight Simulator is still running – nothing was changed.", "err")
             messagebox.showerror(SHORT_NAME, "Microsoft Flight Simulator 2020/2024 is still running.\n\nPlease close it completely "
                                  "(if it's stuck, end FlightSimulator2024.exe in Task Manager) and try again.\nNothing was changed."); return False
         if r is None:
-            return messagebox.askyesno(APP_NAME, "Could not check whether the sim is running. Continue anyway?")
+            return messagebox.askyesno(APP_NAME, "Could not check whether the sim is running. Continue anyway?", default="no")
         return True
 
     def stage_profile(prof):
@@ -5860,7 +5708,17 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
             else:
                 messagebox.showinfo(SHORT_NAME, "Done – your previous settings are back, and SkyTune checked that the file matches the backup.")
             return
-        before = UserCfg.load(st["path"]); cfg = UserCfg.load(st["path"])
+        try:
+            before = UserCfg.load(st["path"])
+        except (OSError, ValueError) as e:
+            set_status("Couldn't read the settings file. Use Find file or Browse to reload it.", "err")
+            messagebox.showerror(SHORT_NAME, "Couldn't read the settings file:\n\n%s" % e)
+            return
+        if before.text() != pending.get("expected"):
+            set_status("The settings file changed. Open Optimise again to review the current file.", "warn")
+            result_var.set("Settings changed on disk. Click Optimise again to review.")
+            return
+        cfg = UserCfg(before.text())
         changed = apply_values(cfg, pending.get("values") or {}, change_resolution=pending.get("res"))
         if not changed:
             set_status("Nothing to change – your settings already match.", "info")
@@ -5870,12 +5728,12 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
             b = write_with_backup(cfg, st["path"], review={"reason": pending.get("reason") or "optimise", "changes": rows,
                                                            "edition": st.get("edition") or "unknown",
                                                            "profile": pending.get("profile") or "",
-                                                           "warnings": pending.get("warnings") or ()})
+                                                           "warnings": pending.get("warnings") or ()}, expected=pending["expected"])
             if st.get("backup_bindings"):
                 backup_bindings(b, st.get("bindings") or find_input_profiles())
         except Exception as e:
             set_status("Couldn't save the settings file.", "err")
-            messagebox.showerror(SHORT_NAME, plain_error(e) + "\n\nYour original file was not changed."); return
+            messagebox.showerror(SHORT_NAME, "SkyTune couldn't finish saving your settings file.\n\n%s" % e); return
         plain = pending.get("plain") or []
         save_last_apply(UserCfg.load(st["path"]), st.get("edition"))
         st["held"] = set()
@@ -5893,9 +5751,16 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
                             "of these values – just run SkyTune again." % (len(changed), os.path.basename(b)))
     def apply():
         if not st["cfg"] or not sim_check(): return
-        before = UserCfg.load(st["path"]); vals = collect()
+        try:
+            before = UserCfg.load(st["path"])
+        except (OSError, ValueError) as e:
+            hide_confirm_bar()
+            set_status("Couldn't read the settings file. Use Find file or Browse to reload it.", "err")
+            messagebox.showerror(SHORT_NAME, "Couldn't read the settings file:\n\n%s" % e)
+            return
+        vals = collect()
         plain = summarize_changes(before, vals, change_resolution=res_opt.get())
-        cfg = UserCfg.load(st["path"])
+        cfg = UserCfg(before.text())
         changed = apply_values(cfg, vals, change_resolution=res_opt.get())
         if not changed:
             hide_confirm_bar()
@@ -5913,7 +5778,7 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
         elif view["adv"]: reason = "manual"
         else: reason = "optimise"
         st["pending"] = {"kind": "apply", "values": vals, "res": bool(res_opt.get()), "reason": reason,
-                         "warnings": warnings, "profile": prof.get("name") or "", "plain": plain}
+                         "warnings": warnings, "profile": prof.get("name") or "", "plain": plain, "expected": before.text()}
         if view["adv"]:
             if not messagebox.askyesno(SHORT_NAME, confirm_summary(plain, warnings, "Write these changes to the simulator settings?"), default="no"):
                 cancel_pending(); return
@@ -5959,9 +5824,10 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
         except tk.TclError: return
         build_cleaner(clean_tab); st["cleaner_built"] = True
     def first_launch():
-        autodetect()
-        if st["cfg"]: on_choice()                      # remembered (or default) edge smoothing / extra frames
-        if st["cfg"] and tr_all.get() != "SkyTune decides": on_traffic()
+        if config_path:
+            load(config_path)
+        else:
+            autodetect_async(startup=True)
         if demo_hw: apply_gpu_limits(DEMO_HW["gpu"])
         toggle_view(start_view == "advanced"); nb.select(start_tab)
         try: first = not load_state().get("first_launch_done")
@@ -6040,7 +5906,7 @@ def run_gui(demo_hw=False, start_tab=0, auto_open_detect=False, start_view="simp
             ok.append(("hdr_buttons", br.winfo_rootx() - root.winfo_rootx() + br.winfo_reqwidth() <= root.winfo_width()))
             ok.append(("no_hscroll", simple.winfo_reqwidth() <= _scv.winfo_width() + 2))
             ok.append(("summary_scroll", bool(sum_sb.winfo_ismapped())))
-            ok.append(("steps", all(w.winfo_ismapped() for w in (ao2, go2, so, clo, prefs_card))))
+            ok.append(("steps", all(w.winfo_ismapped() for w in (ao2, go2, so, clo, pro))))
             ok.append(("prefs_collapsed", bool(PREFS.get("prefs_open")) or "--prefs-open" in sys.argv or not pbody.winfo_ismapped()))
             cut = truncated_widgets(root)
             ok.append(("labels_fit", not cut))
@@ -6092,7 +5958,8 @@ def main():
             open_clean="--clean" in a, quiet_detect="--detect-quiet" in a,
             goal=a[a.index("--goal") + 1] if "--goal" in a else None,
             geometry=a[a.index("--geometry") + 1] if "--geometry" in a else None,
-            layout_check=a[a.index("--layout-check") + 1] if "--layout-check" in a else None)
+            layout_check=a[a.index("--layout-check") + 1] if "--layout-check" in a else None,
+            config_path=a[a.index("--config") + 1] if "--config" in a else None)
 
 if __name__ == "__main__":
     main()

@@ -1,0 +1,20 @@
+{
+  "name": "skytune",
+  "productName": "SkyTune",
+  "description": "Graphics optimiser for Microsoft Flight Simulator 2020 and 2024",
+  "author": "Sierra Originals",
+  "version": "3.0.1",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron-forge start",
+    "package": "electron-forge package"
+  },
+  "config": {
+    "forge": "./forge.config.cjs"
+  },
+  "devDependencies": {
+    "@electron-forge/cli": "8.0.1",
+    "electron": "45.4.1"
+  }
+}

@@ -1,14 +1,31 @@
+NR setup and manual recovery
+SkyTune Setup now downloads and checksum-verifies the complete standard OptiScaler NR v0.10.0 package (1.13 GB download, about 2.03 GB extracted) into %APPDATA%\SkyTune\components\OptiScaler-NR-v0.10.0. Its bundled models and licence files are kept together. Existing verified files are reused on reinstall. An internet connection and sufficient disk space are required.
+If preparation fails, or Skip NR download is selected, SkyTune still installs. Open DLSS 5 for manual installation steps, a direct upstream guide and Open installed NR files. The guide explains the real simulator executable folder, keeping the full model folder, choosing a loader, avoiding mod conflicts, INT8 model requirements, verifying output and recovering after a crash. Connecting the renderer to the simulator can still require manual copying and the renderer's setup tool.
+The proprietary NVIDIA neural runtime is not in the public package. NVIDIA/FP8 models require a separately obtained compatible runtime. Independent INT8 models are included; upstream targets RTX 30/40/50, with hardware validation reported on RTX 5090. NR support and live output on each PC remain unverified. NVIDIA display drivers are not installed or replaced by SkyTune.
+
 # SkyTune — Graphics and Compatibility Details
 
 ## Compatibility statement
 
-SkyTune v1.8.0 targets **Microsoft Flight Simulator 2020 and Microsoft Flight Simulator 2024 on PC**. Windows 10/11 x64 is the primary supported environment. Steam and Microsoft Store/Xbox app installations are detected at the common configuration locations, and a manual file picker is available for custom locations.
+SkyTune v3.0.0 targets **Microsoft Flight Simulator 2020 and Microsoft Flight Simulator 2024 on PC**. The Electron desktop app and Go installer target Windows x64. Steam and Microsoft Store/Xbox app installations are detected at the common configuration locations, and a manual file picker is available for custom locations.
 
 Linux / Steam Deck support is experimental and intended for users who already run a simulator edition through Steam Proton. The tool can be launched with Python 3 + Tkinter, but Microsoft does not officially support running MSFS on Linux. Xbox consoles cannot run third-party desktop utilities. macOS is not a supported simulator host.
 
 No third-party utility can guarantee compatibility with every past, future, beta or modified simulator build. To avoid assuming that an unknown version has the same schema, SkyTune changes only recognised settings which already exist in the selected `UserCfg.opt`. Newly introduced or unknown keys are preserved. Auto-detection can be bypassed with **Browse…**.
 
-## The simple view (v1.3.2)
+## Desktop tuning and guided tests (v2.3)
+
+The desktop Optimiser combines your hardware, a chosen flight scenario and an optional single DevMode sample. A clear reported or timing-inferred CPU/GPU limit can focus a Balanced or Smooth & steady preview on that workload. Conflicting evidence is shown without a targeted adjustment. This is a local rule-based recommendation, and one sample cannot predict a frame-rate gain. The desktop preserves render scaling, anti-aliasing, frame generation and the current simulator frame limit. Choose another frame limit explicitly in hardware tuning. Creator presets keep their published graphics values and preserve the current frame limit.
+
+Each change can be selected separately and expanded for its workload and trade-off. Review and confirm before applying; MSFS must be closed. Backups and restart-safe Undo are kept under AppData, and Undo checks that the current file and backup match the recorded change.
+
+Flight Tests can link a baseline whose saved settings match the current file to an after-change sample. Record the aircraft and conditions, change graphics, repeat the flight, confirm matching conditions and save the after sample. The link survives a restart. Comparisons show FPS and frame-time percentages, bars, settings differences and context warnings. A single pair cannot establish causation. Exported reports include flight labels and graphics changes, excluding file paths, keys and flight notes.
+
+The v2.4 Performance recorder runs the bundled PresentMon console to measure intervals between MSFS presents. It uses the presentation stream with the most valid frames from the selected edition. The average is based on total frame time, the 1% low uses the mean of the slowest 1%, and the 99th percentile is a frame-time measure in milliseconds. These measurements do not report displayed FPS or the DevMode main-thread limit.
+
+The Windows v3 release replaces the separate older Advanced Tools window with an Electron Advanced Tuning page. AI provider settings are also inside Electron; new keys use Windows account encryption, and saving settings sends no network request. The sections below are historical reference for the Python source, not a second interface bundled with the Windows app.
+
+## Historical Python interface: the simple view (v1.3.2)
 
 1. **Check my PC** runs hardware detection and shows a one-line result, such as "✓ GPU (8 GB) · CPU · 32 GB memory · 2560 × 1440 screen · found MSFS 2024". *Details* opens the full reasoning. *Wrong graphics card?* lets you pick your card.
 2. **What matters most?** sets the goal (below). **Anything bothering you?** is optional (see *Assistant*).
@@ -152,7 +169,7 @@ No frame-rate numbers were added. The single real-world sample already in this d
 - Typical Windows locations are checked for both Steam and Store/Xbox app installs. Custom installs can be selected manually.
 - On Steam Proton, SkyTune checks the common Steam roots and listed libraries for simulator prefix settings.
 - The editor preserves entries it does not understand and does not add absent graphics keys.
-- Backups are stored beside the selected settings in `UserCfg_backups`.
+- Backups are stored per simulator settings file under `%APPDATA%\SkyTune\backups`. Earlier backups are copied from the simulator’s `UserCfg_backups` folder when the history is opened.
 - Close the simulator before changes. The simulator may rewrite `UserCfg.opt` on exit or when the in-game graphics menu changes.
 - **Update Cleanup is validated for MSFS 2024 only**; the workflow is disabled for MSFS 2020 to avoid changing an unverified folder layout.
 
@@ -166,3 +183,37 @@ SkyTune is an independent community project and is not affiliated with Microsoft
 ## Traffic Off behaviour
 
 The master Traffic level "Off" writes `-1` into each supported traffic/population quantity key in `UserCfg.opt`; `0` is Low and is kept separate. This includes AI aircraft, parked aircraft, ground services, people, road traffic, sea traffic and wildlife where those keys exist in the selected graphics schema. It does not change the separate in-game Online Aircraft Traffic Type or Multiplayer settings.
+
+## v3 local storage
+
+The welcome guide, personal checklist definitions and prepared-flight journal are saved in SkyTune AppData. Prepared flights keep their own completed-check snapshot, independently of later checklist edits. The journal combines up to 100 prepared flights, 200 saved flight tests and 60 completed actions. Simulator-specific filtering uses the saved configuration location; older flight tests with no location remain visible under All simulators. The journal records preparation, not automatic aircraft or control validation.
+
+## DLSS 5 integration
+
+DLSS 5 controls (experimental)
+SkyTune v3 can now manage a separately installed OptiScaler NR renderer. Install the compatible renderer and required models using its upstream instructions, then open DLSS 5 in SkyTune and link OptiScaler.ini beside the matching MSFS executable. Choose neural rendering on/off, before/after upscaling, model resolution, passes, effect strength and colour strength. Review changes, close MSFS and save. A verified previous-file backup can be restored from the same page. Restart MSFS and check the renderer overlay in a flight to verify output.
+SkyTune does not bundle a DLSS 5 renderer, NVIDIA runtime or models, and does not claim native MSFS DLSS 5 support or guarantee GPU compatibility. Existing image upscaling and driver overrides are separate features.
+Reference: https://github.com/wilsjo2/OptiScaler-DLSSNR-PreSR-Multipass/blob/v0.10.0/INSTALL-DLSSNR.md
+
+Native MSFS performance and clarity controls (v3)
+The Electron Optimiser now reads and previews native DLSS/FSR/TAA choices, upscaler quality, TAA render resolution, sharpening, supported frame-generation modes and a 0–240 FPS simulator cap. Choose PC/monitor or VR headset; only the matching existing fields are edited. VR changes keep the monitor profile, and missing VR settings are never added. NVIDIA choices use SkyTune's GPU detection and Windows GPU-scheduling information.
+All fields default to Keep current. Manual display choices are reviewed together to keep dependent settings consistent, including reducing an incompatible multiplier to 2x when switching to AMD FSR frame generation. Close MSFS before applying; restart the sim to verify its graphics menu. Backups and restart-safe Undo are included. These controls do not install a newer DLSS runtime or provide in-flight live tuning.
+
+More control over settings (v3)
+Advanced Tuning now has separate PC/monitor and VR headset graphics modes. Existing terrain/object LOD, textures, clouds, shadows and other graphics fields can be edited in either mode. Each mode uses its own Custom preset dependency; the other mode is kept. Monitor profiles keep VR graphics, which are edited explicitly in Advanced Tuning.
+Effect switches are independent of quality: changing quality on a disabled effect keeps it disabled. Motion blur, depth of field, cloud/shadow/reflection switches, particles and legacy post-processing options appear only where their fields exist. Unsupported or missing fields are never added.
+Use sliders or exact number entry, Reset choice, Reset all choices and Show staged choices only. Unsaved choices are kept separately for PC and VR while switching pages within the current app session; use Save draft to keep them across restarts, then preview and apply explicitly. Returning from beyond-menu ranges may leave an invalid value for you to reduce or reset. Close MSFS before applying and restart to verify the graphics menu; no live-flight FPS improvement has been measured.
+
+Professional interface and app updates
+Created by Sierra Originals: https://www.youtube.com/@SkyTuneMSFS
+Open Settings > App updates > Check for updates, or use Quick jump. The check reads the public SkyTune release listing on Flightsim.to; it sends no hardware, simulator files or AI keys. Checks run only when requested. Available, current, newer-build and unavailable states are shown, with the last check time. Open release page to download a published installer yourself; this feature does not install updates automatically. Future releases need their app version and Flightsim.to listing version updated when published.
+
+Saved graphics drafts and clearer cleanup review (v3)
+Use Save draft in Optimiser or Advanced Tuning to keep proposed choices in AppData without writing simulator settings. Saved drafts and the Home continuation panel restore separate PC/VR choices after an app restart. If the simulator file changed, explicitly load the draft for review against the current values. Preview and confirm before applying with MSFS closed. Reading controls keeps staged choices. Applied choices leave the saved draft; other choices remain.
+AI Cleaner shows the estimated selected space, shared cache scope and rebuild effects before cleanup. Use Selected only or Keep all caches to review the selection. Symptom shortcuts fill the local guidance inputs and send no cloud request by themselves. Graphics Undo does not recover deleted cache files.
+Setup reports measured NR download, extraction and verification progress. Skip NR download leaves SkyTune installed and points to the manual installation guide. The complete 1.13 GB network download was not repeated for this progress-only change.
+
+
+Copyright © 2026 Sierra Originals. All rights reserved. Third-party components retain their own copyright and licence terms. See COPYRIGHT.txt.
+
+2 December 2026: The Electron flight desk now includes the SkyTune navy/teal interface, simulator/draft/backup shortcuts and hardware facts. Tools & Help checks recording files and optional renderer setup, and offers five guided recovery workflows. Checks are read-only; NR file presence does not establish live support. Version remains 3.0.0.

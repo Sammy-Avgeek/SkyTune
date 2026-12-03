@@ -1,24 +1,170 @@
 # Changelog – SkyTune for MSFS 2020/2024
 
-## v1.8.0 – 2026-11-14 (quality)
-A quality pass on the same tools. The window starts with three steps, Help explains the common questions, and each suggested change has a one-line reason from the graphics card, video memory, processor cores, and screen refresh when those could be read. Nothing is written until you click Yes, write.
+## v3.0.1 — 2026-12-03
 
-**Frame Hold**
-- Set a target frame rate and a minimum and maximum for terrain detail and object detail. Optional altitude mode keeps the low end near the ground and allows the high end in cruise.
-- Frame Hold only calculates. Microsoft Flight Simulator does not document a way to change those values during a flight, so SkyTune does not write into the simulator's memory and does not change the sim while it is running. The numbers go on the list after you close the sim. Yes, write still asks. Closing the window puts the list back to the file if you have not written it.
+- Added the NR model selector, including independent INT8 models and their distinct runtime requirements.
+- Added model-dependent readiness checks, master-switch guidance and prepared-file SHA-256 verification.
+- Added look intensity, local structure, local tone, skin-mask and highlight-guard controls when present.
+- Added named NR looks per simulator, preview-only loading, staged INT8/off shortcuts and confirmed removal.
+- Fixed mixed-case INI keys, UTF-16 encoding support and recovery preservation after a denied renderer write.
+- Strengthened prepared-package inventory checks to detect incomplete installations.
+- Added the redesigned navy/teal flight desk, draft/backup shortcuts and hardware facts.
+- Added Tools & Help with read-only recorder checks and five practical troubleshooting workflows.
+- Refined the existing SkyTune wing logo while preserving its navy, white and cyan/teal identity.
 
-**More reliable writes**
-- A missing file, a read-only file, a read-only folder, or a file another program still has open is left as it is, with a plain sentence about what to do next.
-- UTF-16 and a UTF-8 byte-order mark are read and written back the same way. Old Mac line endings and mixed line endings still parse.
-- A write goes to a temporary file, is checked, and then replaces the original. If that replace fails, the original file stays.
-- Steam and the Microsoft Store are both checked for MSFS 2020 and MSFS 2024. A file you pick with Browse is remembered. A custom Steam library is checked too.
 
-SkyTune.exe is unsigned. Download it only from the official Flightsim.to page. Changing settings is at your own risk: SkyTune backs up your file before every write, and you should keep a copy of your own as well. Results depend on your hardware, so frame rates are not guaranteed. SkyTune is a free, independent community project, not affiliated with or endorsed by Microsoft or Asobo Studio.
+## v3.0.0 – 2026-11-27
 
-## v1.7.1 – 2026-11-14 (cleaner window)
-A small polish update to 1.7.0. The window is cleaner. Guided goals, flight situations, profiles, Since last write, creator setups, the sim-update check, the read-only PC health line, bindings backup, checked restore, diagnostics, cache cleanup and the assistant are unchanged.
+### 2 December 2026 — flight desk and tool help
 
-SkyTune.exe is unsigned. Download it only from the official Flightsim.to page. Changing settings is at your own risk: SkyTune backs up your file before every write, and you should keep a copy of your own as well. Results depend on your hardware, so frame rates are not guaranteed. SkyTune is a free, independent community project, not affiliated with or endorsed by Microsoft or Asobo Studio.
+- Redesigned the flight desk with SkyTune navy/teal colours, quieter surfaces, a selected-simulator panel, saved-draft and backup shortcuts, and a structured hardware overview.
+- Added Tools & Help with read-only checks for the bundled PresentMon checksum, permission-helper presence, NVIDIA GPU detection and optional NR setup. File checks do not claim live rendering support.
+- Added five practical troubleshooting guides covering blocked recording, stutters/low FPS, blur/cockpit ghosting, update recovery and graphics Undo, with direct links to the relevant controls.
+- Added tool status to the support report while continuing to exclude private paths, AI keys and flight notes.
+- Replaced the misleading ready/total count with the number of checks that need review. Version remains 3.0.0.
+
+- Added experimental DLSS 5 controls for a separately installed OptiScaler NR renderer, with read-only preview, AppData backups, verified restore and simulator-running protection. Setup prepares the renderer and bundled models in AppData; the proprietary NVIDIA runtime is not included. Live output is unverified.
+
+- Added a three-step welcome guide for tuning goals, traffic preferences and simulator selection.
+- Existing installations can open the guide when ready; new installations show it on first launch.
+- Added up to twelve personal pre-flight checks per simulator, with progress and individual removal.
+- Added logging for completed flight preparations, including aircraft, conditions, notes and the checklist snapshot.
+- Added Session Journal to combine prepared flights, saved tests and completed changes.
+- Added journal search, simulator/type/date filters, recorded-result links and filtered text export.
+- Preserved existing profiles, backups, preferences, simulator library and saved test history.
+- Updated the desktop app, advanced tools, Windows metadata and setup release to 3.0.0.
+
+
+- Setup now prepares the complete verified NR renderer/model package in AppData, reuses verified cached components and supports skipping or continuing after a failed NR download.
+- Added an in-app manual NR installation and recovery guide, component status and an installed-files shortcut. Version remains 3.0.0.
+
+- Added native DLSS/FSR/TAA quality, TAA render resolution, sharpening, supported frame generation and simulator FPS-cap controls directly in the Electron Optimiser.
+- Added separate PC and VR display editing while keeping the other mode's settings intact.
+- Added GPU/scheduling checks and coupled previews for frame-generation multipliers, with backup and Undo. Version remains 3.0.0.
+
+- Replaced the separate legacy Advanced Tools window with Advanced Tuning inside the Electron app.
+- Added searchable individual terrain, cloud, texture, shadow, traffic and cockpit controls, plus optional beyond-menu ranges and reviewed backup/Undo.
+- Moved external AI provider settings into Electron, with encrypted new keys, remove-key controls and no request sent when saving.
+- Removed the old SkyTuneTools executable from the build and installer. Version remains 3.0.0.
+
+- Added independent PC and VR graphics controls, including VR terrain/object LOD, textures, clouds and shadows where present.
+- Added explicit effect switches and quality controls for motion blur, depth of field, ambient occlusion, reflections, light shafts, particles and existing legacy post-processing fields.
+- Added simulator-specific traffic, character and wildlife detail fields when present.
+- Added linked sliders and exact numeric entry, individual resets, reset-all and a staged-only filter.
+- Unsaved PC and VR choices survive page/scope changes for the current app session. Only the reviewed mode is applied; VR changes keep monitor graphics intact.
+- Extended-range changes are validated before applying, and per-mode Custom preset dependencies stay attached to selected graphics changes. Version remains 3.0.0.
+- Fixed blank/out-of-range number validation before preview and cleared stale errors when a choice is corrected or reset.
+
+- Refined the navy/teal interface with consistent line icons, clearer labels, calmer panels and more readable controls.
+- Added a persistent staged-choice action bar in Advanced Tuning and keyboard navigation access.
+- Added Settings > App updates and a Quick jump action. Checks compare the installed version with the public SkyTune Flightsim.to listing, show the last check, handle offline/unverified responses and open the release page on request.
+- Updated app, installer and Windows metadata to credit Sierra Originals only.
+
+## v2.7.0 – 2026-11-27
+
+- Refreshed the app's dark styling, navigation, buttons, simulator cards and graphics summaries.
+
+- Added a simulator library with custom names, pinned favourites and remembered manual locations.
+- Added a graphics summary and settings-folder shortcut to each available simulator card.
+- Unavailable saved locations remain visible and can be forgotten without deleting simulator files.
+- Added per-simulator pre-flight preparation with aircraft, conditions, notes and manual checks.
+- Added current simulator and graphics checks to the pre-flight workspace.
+- Prepared aircraft and flight conditions can be carried into a new Flight Test.
+
+## v2.6.0 – 2026-11-27
+
+- Added a Windows permission retry for blocked performance recordings.
+- Added a bounded recording helper that can stop its elevated PresentMon child when cancelled.
+- Added NVIDIA background frame cap, texture filtering quality and optimisations, negative LOD bias and preferred refresh rate.
+- Added a custom driver FPS cap from 1 to 1000 FPS.
+- Earlier NVIDIA recovery records remain usable when their recorded driver state still matches.
+
+## v2.5.0 – 2026-11-27
+
+- Added frame-time graphs for new PresentMon recordings and saved results.
+- Added intervals over 50 ms and 33.3 ms and the longest interval to recording details.
+- Added saved-run search by name, aircraft, flight conditions and recording method.
+- Added an individual result viewer and per-flight text export with frame-time buckets.
+- Added an optional Ctrl+Shift+F9 shortcut to start a timed recording while MSFS has focus.
+- Comparisons can show both recordings' peak frame intervals on the same chart.
+- Earlier saved tests remain readable.
+
+## v2.4.0 – 2026-11-27
+
+- Bundled Intel PresentMon 2.6.0 in the offline installer with its MIT license.
+- Added timed MSFS recordings and saved average present FPS, 1% low FPS and 99th percentile frame time.
+- Integrated recordings with guided tests, comparisons and text reports.
+- Grouped navigation and refreshed the Home workspace and Flight Tests layout.
+
+## v2.3.0 – 2026-11-27
+
+- Added flight scenarios to hardware tuning: Busy airport, VFR scenery and Airliner cockpit.
+- A pasted DevMode sample can focus a Balanced or Smooth & steady preview on CPU or GPU work while preserving unrelated quality settings.
+- Multiple samples are rejected and contradictory timing/limit evidence is called out.
+- The simulator frame limit is now an explicit choice in hardware tuning; the current cap is kept by default and by creator presets. Render scaling is also preserved.
+- Added workload and trade-off explanations to individual proposed settings.
+- Added a guided baseline/change/after workflow that survives app restarts, protects an active baseline and checks it against current settings.
+- Guided after samples reuse the baseline's aircraft and conditions and require confirmation that the flight was repeated consistently.
+- Flight comparisons now show relative differences, timing bars and an assessment that calls out mismatched conditions and mixed results.
+- Added comparison-report export, including flight labels and recorded settings changes while excluding file paths, AI keys and flight notes.
+- Guided test completion can retry after a metadata-write failure without creating duplicate after samples.
+- Fixed a startup case where the app finished loading but its window stayed hidden while waiting for the first screen paint.
+
+## v2.2.0 – 2026-11-27
+
+- Added a Home screen with PC hardware, simulator checks, backup availability, Community state and recent completed changes.
+- Added individual setting selection to every Optimiser, AI Advisor and saved-profile preview. Required Custom-preset dependencies are kept together.
+- Quick Undo now survives an app or engine restart and verifies both the current settings and original backup.
+- Added a searchable creator library with source links and hardware notes for all ten presets.
+- Added desktop Settings for the default tuning goal, traffic preference and remembered simulator.
+- Added a support-report export that excludes paths, user names, add-on lists, flight notes and AI keys.
+- Improved Cleaner advice when shaders or caches have already been rebuilt, avoiding repeated reset suggestions.
+- Added completed-change history under AppData and a clearer engine-disconnected state.
+- Improved narrow and shorter window layouts, working indicators and keyboard access.
+- Windows settings writes retry temporary file locks without deleting the original or changing its permissions. The reviewed file is rechecked before each retry.
+
+## v2.1.2 – 2026-11-27
+
+- Redesigned SkyTune Setup with a compact layout, integrated header, and clearer agreement and shortcut options.
+- Setup shrinks to a completion screen with Close and Open SkyTune actions when installation finishes.
+- The progress screen reports when setup is copying files and when it is finishing the Windows installation.
+- Added DAZZA, Alpha Originals, AirNOTT and TwoToneMurphy settings from their linked guides, bringing the desktop library to ten creator and guide presets.
+- NVIDIA Control reads the installed GPU, driver and simulator profile, with reviewed power, VSync and frame-limit changes and recovery of the last SkyTune change.
+- Update Cleaner now runs in the Electron app, with selective post-update cache cleanup and reversible Community → Community-old isolation.
+- Restore Community preserves current graphics settings and refuses to overwrite newly added Community content.
+- Added the new wing-and-horizon SkyTune logo to the app, setup and Windows icons.
+
+## v2.1.1 – 2026-11-25
+
+- SkyTune Setup registers the app under Windows Settings → Apps → Installed apps for the current Windows account.
+- The Installed apps entry shows the SkyTune icon and version, and opens the SkyTune uninstaller.
+- Uninstall removes the app and its shortcuts while preserving profiles, flight tests, simulator settings, and backups.
+- SkyTune stores its persistent data in AppData and imports earlier settings and control-binding backups into its own backup folder.
+
+## v2.1.0 – 2026-11-25
+
+- The Windows app is packaged with Electron Forge. The Go installer continues to handle installation and upgrades.
+- The desktop app, installer, and Windows shortcuts display the SkyTune icon.
+- Windows file properties show the SkyTune 2.1 version for the desktop app and installer.
+- The Windows build can apply and verify timestamped signatures with a code-signing certificate or Microsoft Artifact Signing.
+
+## v2.0.0 – 2026-11-24
+
+- Flight Tests saves DevMode performance samples with aircraft, test conditions, notes and the graphics settings on disk. Compare saved tests by FPS, CPU and GPU timings, and changed graphics settings.
+- Review a saved flight test’s graphics settings in the Optimiser before applying them again.
+- Graphics Profiles moves named setups into the desktop app, with JSON import and export and compatibility with existing SkyTune profiles.
+- AI Advisor can send a pasted DevMode sample to the Flight Tests form.
+- Updated Windows setup and release artwork for SkyTune 2.0.
+
+## v1.9.0 – 2026-11-24
+
+- New Electron desktop interface and per-user Windows setup wizard built in Go, with an in-installer terms step, install progress and optional shortcuts.
+- Trimline Engine previews, backs up, applies and verifies settings changes.
+- The local AI Advisor ranks individual fixes and shows the limit and timings from a pasted DevMode FPS sample.
+- Flight comparison shows changes in FPS and frame times between two pasted samples.
+- AI Cleaner distinguishes temporary loading dips from persistent stutters and asks for clarification when symptoms are mixed. Cache suggestions show actual sizes and require confirmation to clear.
+- Six Creator setups for MSFS 2024, including both EasyjetSimPilot choices, two MSFS Addons tiers, PC Guide and MerDeNomsX.
+- Backup History compares and restores earlier settings directly in the desktop app. Saved profiles, control bindings and other classic features are available in Advanced tools.
 
 ## v1.7.0 – 2026-11-14 (EasyjetSimPilot presets)
 Since-last-write, flight situations, profiles and checked restore stay. This version adds two built-in MSFS 2024 setups taken from settings EasyjetSimPilot showed on screen.
@@ -36,6 +182,7 @@ Since-last-write, flight situations, profiles and checked restore stay. This ver
 - A sim-update check compares the file with SkyTune's last write, or the newest backup. When many known settings differ and the file is newer, Step 3 says the settings may have been reset. **Put my settings back** only fills the list. **Yes, write** still asks.
 - **PC health** is read only: free space, GPU, video memory, RAM, page file, HAGS, Memory Integrity, and the main display's refresh rate. A missing reading stays Unknown. SkyTune does not change Windows. An 8 GB card gets a suggestion to consider the 8 GB creator setup, which is not selected for you. A screen faster than 144 Hz gets a note about V-Sync or a frame cap.
 - **Control bindings** are copied only when Steam `inputprofile_` files are found under userdata for MSFS 2020 or 2024. Otherwise the row says Not found. The Microsoft Store cloud-save folder is not copied.
+- SkyTune Pro, a separate build, adds **Test a change** and **Snapshot history**. The free build does not contain that code. The free window says those tools are available in SkyTune Pro, without a popup or a timer.
 
 The Windows download includes an unsigned `SkyTune.exe`. Download it only from the official Flightsim.to page. Changing settings is at your own risk: SkyTune backs up your file before every write, and you should keep a copy of your own as well. Results depend on your hardware, so frame rates are not guaranteed. SkyTune is a free, independent community project, not affiliated with or endorsed by Microsoft or Asobo Studio.
 
@@ -169,3 +316,18 @@ Version info now says 1.4.0. New `tests/test_v140.py`. The test suite has 217 te
 - **Missing or damaged UserCfg.opt**: offers to restore a backup or explains how to let the sim write a fresh one. Non-UTF-8 bytes and non-ASCII paths preserved.
 - **Small screens**: works at 1280×800 (Steam Deck), 1024×600 and 1366×768 at 125–150% scaling. Apply and Undo stay in a fixed footer, "What will change" scrolls on its own, the whole simple view scrolls, columns and header stack on narrow windows, the file path is shortened in the middle (full path on hover), and text wraps to the window width.
 - Dark aviation-style interface, single-file `SkyTune.exe` with embedded icon and version info.
+
+28 November 2026 — saved drafts, cleanup review and setup progress (still v3.0.0)
+- Added Save draft for separate PC/VR display and graphics choices, persisted in AppData and shared with the integration candidate.
+- Added Saved drafts and a Home continuation panel, restart recovery and explicit review when simulator settings changed on disk.
+- Reading current controls now keeps staged choices; display choices survive page and scope changes. Applied selections are removed from the saved draft while unselected choices stay available.
+- Added cleaner symptom shortcuts, selected-only review, Keep all caches, estimated selected space and concrete rebuild/shared-cache effects before deletion.
+- Installer progress now follows real downloaded bytes, expanded bytes and verified files, without a backwards jump between app installation and NR preparation. Skipping NR leaves the app installed with a clear manual guide.
+
+
+2 December 2026 — copyright notice (still v3.0.0)
+- Added copyright notices for Sierra Originals to source packages, visible desktop/EFBx credits, the local website, terms and Windows app/setup metadata. Third-party notices remain unchanged.
+
+
+2 December 2026 — SkyTune YouTube channel (still v3.0.0)
+- Updated the desktop YouTube button, Quick jump, local website, terms, EFBx publisher link and current documentation to https://www.youtube.com/@SkyTuneMSFS. Sierra Originals remains the creator and copyright holder.

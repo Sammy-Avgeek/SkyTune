@@ -158,7 +158,8 @@ class ProfilesGUI(unittest.TestCase):
         fs = os.path.join(self.home, ".steam", "steam", "steamapps", "compatdata", "2537590", "pfx", "drive_c",
                           "users", "steamuser", "AppData", "Roaming", "Microsoft Flight Simulator 2024")
         os.makedirs(fs); self.cfg = os.path.join(fs, "UserCfg.opt"); shutil.copy(S24, self.cfg)
-        os.environ["HOME"] = self.home; os.environ.pop("APPDATA", None); os.environ.pop("LOCALAPPDATA", None)
+        os.environ["HOME"] = self.home; os.environ.pop("LOCALAPPDATA", None)
+        os.environ["APPDATA"] = os.path.join(self.home, "AppData", "Roaming")
         os.environ["XDG_CONFIG_HOME"] = os.path.join(self.home, ".config")
         import tkinter.messagebox; m.messagebox = tkinter.messagebox
         self.saved = (m.sim_running, m.messagebox.showinfo, m.messagebox.askyesno, m.messagebox.showerror, m.messagebox.showwarning)
@@ -241,9 +242,10 @@ class ProfilesGUI(unittest.TestCase):
             self.assertNotEqual(open(self.cfg, "rb").read(), original)
             self.assertEqual(m.UserCfg.load(self.cfg).get("Graphics/VolumetricClouds/Quality"), "3")
             self.assertEqual(m.UserCfg.load(self.cfg).get("GraphicsVR/Terrain/LoDFactor"), "0.500000")
-            reviews = [f for f in os.listdir(os.path.join(os.path.dirname(self.cfg), "UserCfg_backups")) if f.endswith(".review.json")]
+            directory = m.backup_dir(self.cfg)
+            reviews = [f for f in os.listdir(directory) if f.endswith(".review.json")]
             self.assertEqual(len(reviews), 1)
-            note = open(os.path.join(os.path.dirname(self.cfg), "UserCfg_backups", reviews[0]), encoding="utf-8").read()
+            note = open(os.path.join(directory, reviews[0]), encoding="utf-8").read()
             self.assertNotIn(self.home, note); self.assertIn("Busy airports", note); self.assertIn("Cloud quality", note)
             self.assertTrue(any(l.startswith("✓ Done!") for l in self.labels(root)))
             self.find(root, "Review backups…").event_generate("<Button-1>")

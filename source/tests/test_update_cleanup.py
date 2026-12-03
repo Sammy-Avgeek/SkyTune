@@ -71,11 +71,9 @@ class UpdateCleanup(unittest.TestCase):
         shutil.rmtree(self.comm); p = self.plan(); self.assertFalse(p["ok"]); self.assertIn("not found", p["errors"][0])
     def test_no_packages_path_blocks(self):
         open(self.cfg, "w").write("{Graphics\n\tPreset Custom\n}\n"); self.assertFalse(self.plan()["ok"])
-    @unittest.skipIf(os.name == "nt", "creating a link needs a privilege this test does not ask for")
     def test_symlink_community_blocks(self):
         real = os.path.join(self.pkg, "real"); os.rename(self.comm, real); os.symlink(real, self.comm)
         p = self.plan(); self.assertFalse(p["ok"]); self.assertIn("link", p["errors"][0])
-    @unittest.skipIf(os.name == "nt", "folder mode bits are not enforced on Windows")
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root ignores permissions")
     def test_permission_denied_blocks(self):
         os.chmod(self.pkg, 0o555); p = self.plan(); self.assertFalse(p["ok"]); self.assertIn("permission", p["errors"][0])

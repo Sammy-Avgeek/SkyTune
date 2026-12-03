@@ -187,6 +187,18 @@ class AIMode(unittest.TestCase):
         d = self.run_ai("anthropic")
         self.assertEqual(d["source"], "ai"); path, headers, body = Mock.seen[0]
         self.assertEqual(path, "/v1/messages"); self.assertEqual(headers["x-api-key"], "sk-test"); self.assertIn("system", body)
+    def test_ai_preserves_locally_ranked_cleanup_review(self):
+        import io
+        def reply(*_args, **_kwargs):
+            content = {"choices": [{"message": {"content": self.CONTENT}}]}
+            return io.BytesIO(json.dumps(content).encode("utf-8"))
+        symptoms = "stutters after a driver update and I haven't cleared the shader cache"
+        offline = m.assistant_diagnose(symptoms, hw=PROFILES["mid"], cfg=HEAVY)
+        self.assertTrue(any(fix["tool"] == "fix_stutters" for fix in offline["fixes"]))
+        diagnosis = m.ai_diagnose(symptoms, hw=PROFILES["mid"], cfg=HEAVY, key="test", urlopen=reply)
+        self.assertEqual(diagnosis["source"], "ai")
+        self.assertEqual(diagnosis["fixes"][0]["tool"], "fix_stutters")
+        self.assertTrue(any(fix["changes"] for fix in diagnosis["fixes"]))
     def test_fallback_on_http_error(self):
         Mock.reply = None; d = self.run_ai()
         self.assertEqual(d["source"], "offline"); self.assertEqual(d["fallback_reason"], "HTTP 500"); self.assertTrue(d["fixes"])
@@ -224,7 +236,7 @@ class Storage(unittest.TestCase):
     def test_key_plain_file(self):
         self.assertEqual(m.config_dir(self.env), os.path.join(self.home, ".config", "SkyTune"))
         self.assertEqual(m.load_api_key(self.env), (None, None))
-        self.assertEqual(m.save_api_key(" sk-abc ", self.env), "plain")
+        self.assertEqual(m.save_api_key(" sk-abc ", self.env, allow_dpapi=False), "plain")
         self.assertEqual(m.load_api_key(self.env), ("sk-abc", "plain"))
         if os.name != "nt": self.assertEqual(os.stat(os.path.join(self.home, ".config", "SkyTune", "api_key.txt")).st_mode & 0o777, 0o600)
         self.assertTrue(m.remove_api_key(self.env)); self.assertEqual(m.load_api_key(self.env), (None, None))

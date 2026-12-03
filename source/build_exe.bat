@@ -1,5 +1,14 @@
 @echo off
-REM Build the one-file windowed exe. Unused modules are excluded; no UPX (antivirus false alarms).
-REM (needs: py -m pip install pyinstaller)
+setlocal
+REM Build the one-file windowed exe without UPX.
 cd /d "%~dp0"
-py -m PyInstaller --onefile --windowed --name SkyTune --icon assets\app.ico --version-file assets\version_info.txt --add-data "assets\app.ico;." --add-data "assets\app.png;assets" --exclude-module email --exclude-module html --exclude-module xml --exclude-module unittest --exclude-module pydoc --exclude-module pydoc_data --exclude-module doctest --exclude-module pdb --exclude-module xmlrpc --exclude-module sqlite3 --exclude-module lib2to3 --exclude-module tkinter.tix --exclude-module tkinter.test --exclude-module test --exclude-module distutils --exclude-module setuptools --exclude-module pip --exclude-module asyncio --exclude-module decimal --exclude-module _decimal --exclude-module _pydecimal --exclude-module fractions --exclude-module statistics --exclude-module lzma --exclude-module _lzma --exclude-module bz2 --exclude-module _bz2 --noconfirm msfs_tweaker.py
+set "SKYTUNE_PY=py -3"
+%SKYTUNE_PY% -c "import PyInstaller, tkinter" >nul 2>&1
+if errorlevel 1 set "SKYTUNE_PY=python"
+%SKYTUNE_PY% -c "import PyInstaller, tkinter" >nul 2>&1
+if errorlevel 1 (
+    echo Install PyInstaller in a Python 3 environment with Tcl/Tk: python -m pip install pyinstaller
+    exit /b 1
+)
+%SKYTUNE_PY% -m PyInstaller --onefile --windowed --name SkyTune --icon assets\app.ico --version-file assets\version_info.txt --add-data "assets\app.ico;." --add-data "assets\app.png;assets" --noupx --noconfirm msfs_tweaker.py
+exit /b %ERRORLEVEL%

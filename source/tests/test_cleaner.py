@@ -1,4 +1,4 @@
-import os, sys, shutil, tempfile, unittest
+import os, subprocess, sys, shutil, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import msfs_tweaker as m
 S24 = os.path.join(os.path.dirname(__file__), "sample_UserCfg_2024.opt")
@@ -51,10 +51,51 @@ class Cleaner(unittest.TestCase):
         for keep in ("UserCfg.opt", os.path.join("Packages", "Community", "addon", "keep.txt"), os.path.join("SceneryIndexes", "x.idx")):
             self.assertTrue(os.path.exists(os.path.join(self.steam, keep)), keep)
     def test_symlink_not_followed(self):
-        link = os.path.join(self.steam, "cache", "evil"); os.symlink(os.path.join(self.steam, "Packages"), link)
+        link = os.path.join(self.steam, "cache", "redirect")
+        try:
+            os.symlink(os.path.join(self.steam, "Packages"), link, target_is_directory=True)
+        except OSError as e:
+            if os.name == "nt" and e.winerror == 1314:
+                self.skipTest("Windows does not allow unprivileged symlinks")
+            raise
         m.clear_item(self.by["simcache_steam"], self.items)
         self.assertTrue(os.path.exists(os.path.join(self.steam, "Packages", "Community", "addon", "keep.txt")))
         self.assertEqual(m.path_size(link), 0)
+    @unittest.skipUnless(os.name == "nt", "Windows directory junction")
+    def test_cleaner_skips_directory_junctions(self):
+        root = self.by["simcache_steam"]["path"]
+        outside = os.path.join(self.d, "outside")
+        os.makedirs(outside)
+        keep = os.path.join(outside, "keep.bin")
+        self.w(keep, 80)
+        redirect = os.path.join(root, "redirect")
+        result = subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", redirect, outside], capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        try:
+            self.assertEqual(m.path_size(root), 3000)
+            cleaned = m.clear_item(self.by["simcache_steam"], self.items)
+            self.assertEqual(cleaned["refused"], [redirect])
+            self.assertEqual(os.path.getsize(keep), 80)
+        finally:
+            os.rmdir(redirect)
+    def test_guided_choices_use_selected_install_and_measured_caches(self):
+        items = m.resolve_cache_items(self.env, sim_version="2024", cfg_path=os.path.join(self.steam, "UserCfg.opt"))
+        self.assertFalse(any("Store" in item["edition"] for item in items))
+        sizes = {item["id"]: m.path_size(item["path"]) for item in items if item["exists"]}
+        stutters, scenery, disk, loading = m.CLEANUP_REASONS
+        self.assertEqual(m.recommend_cleanup(stutters, items, sizes, "NVIDIA GeForce RTX")[0], {"nv_dx", "simcache_steam"})
+        self.assertEqual(m.recommend_cleanup(stutters, items, sizes, "AMD Radeon")[0], {"simcache_steam"})
+        self.assertEqual(m.recommend_cleanup(scenery, items, sizes)[0], {"sceneryidx_steam"})
+        self.assertEqual(m.recommend_cleanup(disk, items, sizes)[0], {"rolling_steam"})
+        self.assertEqual(m.recommend_cleanup(loading, items, sizes)[0], set())
+    def test_estimate_excludes_protected_files(self):
+        root = self.by["simcache_steam"]["path"]
+        os.mkdir(os.path.join(root, "Community"))
+        self.w(os.path.join(root, "Community", "keep.bin"), 800)
+        self.w(os.path.join(root, "UserCfg.opt"), 200)
+        self.assertEqual(m.path_size(root), 3000)
+        self.assertEqual(m.clear_item(self.by["simcache_steam"], self.items)["freed"], 3000)
+        self.assertEqual(set(os.listdir(root)), {"UserCfg.opt", "Community"})
     def test_locked_files_skipped(self):
         locked = os.path.join(self.nv, "s1.nvph"); self.w(os.path.join(self.nv, "s2.nvph"), 10)
         real = os.remove
@@ -65,7 +106,7 @@ class Cleaner(unittest.TestCase):
         try: r = m.clear_item(self.by["nv_dx"], self.items)
         finally: m.os.remove = real
         self.assertEqual(r["skipped"], [locked]); self.assertEqual(r["deleted"], 1); self.assertTrue(os.path.exists(locked))
-    @unittest.skipIf(os.name == "nt", "folder mode bits are not enforced on Windows")
+    @unittest.skipUnless(hasattr(os, "geteuid"), "POSIX folder permissions")
     def test_locked_subfolder_kept(self):
         sub = os.path.join(self.steam, "cache", "sub"); os.chmod(sub, 0o555)
         r = m.clear_item(self.by["simcache_steam"], self.items)

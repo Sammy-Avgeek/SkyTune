@@ -21,7 +21,7 @@ def tree():
 
 def wait_main():
     for _ in range(24):
-        if "1.8.0" in tree():
+        if "3.0.0" in tree():
             return True
         time.sleep(0.25)
     return False
@@ -62,14 +62,6 @@ def blobs(im, pred, min_area):
 def is_blue(c):
     r, g, b = c
     return b > 130 and 40 < g < 170 and r < 40
-
-def is_amber(c):
-    """The other edition's main button is amber. The free button stays blue."""
-    r, g, b = c
-    return r > 140 and 50 < g < 160 and b < 50
-
-def is_primary(c):
-    return is_blue(c) or is_amber(c)
 
 def is_teal(c):
     r, g, b = c
@@ -115,7 +107,7 @@ def stop_wine():
 def click_undo():
     shot("/tmp/exe-live.png")
     im = Image.open("/tmp/exe-live.png").convert("RGB")
-    blues = blobs(im, is_primary, 800)
+    blues = blobs(im, is_blue, 800)
     if not blues:
         raise SystemExit("no optimise button for undo")
     _n, _x, by, x0 = blues[0]
@@ -130,15 +122,13 @@ def main():
     time.sleep(0.4)
     ROAM = CFG.parent
     ROAM.mkdir(parents=True, exist_ok=True)
-    backups = ROAM / "UserCfg_backups"
-    if backups.exists():
-        import shutil
-        shutil.rmtree(backups)
+    backups = ROAM.parent / "SkyTune" / "backups"
+    prior_notes = set(backups.glob("*/*.review.json"))
     CFG.write_bytes(Path(FIXTURE).read_bytes())
     original = sha(CFG)
     try:
         launch()
-        find_click(is_primary, 800, "optimise")
+        find_click(is_blue, 800, "optimise")
         time.sleep(0.4)
         if sha(CFG) != original:
             raise SystemExit("file changed before confirm")
@@ -147,18 +137,18 @@ def main():
         if sha(CFG) != original:
             raise SystemExit("cancel wrote the file")
         print("NO_SAME")
-        find_click(is_primary, 800, "optimise again")
+        find_click(is_blue, 800, "optimise again")
         time.sleep(0.4)
         find_click(is_teal, 200, "yes write")
         time.sleep(0.8)
         if sha(CFG) == original:
             raise SystemExit("yes did not write")
         print("YES_CHANGED")
-        notes = list(backups.glob("*.review.json")) if backups.exists() else []
+        notes = sorted(set(backups.glob("*/*.review.json")) - prior_notes)
         if len(notes) != 1:
             raise SystemExit("review missing %s" % notes)
         doc = json.loads(notes[0].read_text())
-        if doc.get("app_version") != "1.8.0" or not doc.get("verified") or not doc.get("changes"):
+        if doc.get("app_version") != "3.0.0" or not doc.get("verified") or not doc.get("changes"):
             raise SystemExit("bad review %s" % doc)
         if "sk-" in notes[0].read_text():
             raise SystemExit("review leaked a key")
@@ -172,7 +162,7 @@ def main():
         stop_wine()
         time.sleep(0.4)
         launch()
-        find_click(is_primary, 800, "optimise for rollback")
+        find_click(is_blue, 800, "optimise for rollback")
         time.sleep(0.4)
         find_click(is_teal, 200, "yes write again")
         time.sleep(0.6)
