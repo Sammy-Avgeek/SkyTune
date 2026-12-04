@@ -1974,7 +1974,7 @@ el('welcome-next').onclick = () => perform(async () => {
   el('welcome-banner').hidden = true;
   el('welcome-guide').close();
   showPage(file ? 'preflight' : 'library'); await refreshPageData();
-  message('Welcome to SkyTune 3. Your flight desk is ready.');
+  message('Welcome to SkyTune. Your flight desk is ready.');
 });
 el('welcome-browse').onclick = () => perform(async () => {
   const item = await api.browse();

@@ -1,8 +1,8 @@
-# SkyTune 3.1
+# SkyTune
 
 A Windows game library, repeatable performance tests and NVIDIA application-profile controls, alongside the established graphics and maintenance tools for Microsoft Flight Simulator 2020/2024. Created by **Sierra Originals**, powered by **Trimline Engine**.
 
-[Download SkyTune 3.1](https://github.com/Sammy-Avgeek/SkyTune/releases/tag/v3.1.0) · [Flightsim.to](https://flightsim.to/addon/117307/sky-tune) · [YouTube](https://www.youtube.com/channel/UChwInfAzg8ZircKuO2a22nA)
+[Download SkyTune](https://github.com/Sammy-Avgeek/SkyTune/releases/tag/v3.1.1) · [Flightsim.to](https://flightsim.to/addon/117307/sky-tune) · [YouTube](https://www.youtube.com/channel/UChwInfAzg8ZircKuO2a22nA)
 
 ![SkyTune Game Library, shown with sample entries](screenshots/v3.1-game-library.png)
 
@@ -19,7 +19,7 @@ The screenshot uses sample library entries. It does not show a measured result f
 
 ## Install
 
-Extract **SkyTune-v3.1.0-Windows-x64.zip** and run **SkyTuneSetup.exe**. Review the installer terms, choose your installation folder and shortcuts, then install. Install over your existing SkyTune folder to upgrade. The Electron app, Python Trimline backend and Intel PresentMon recorder are included. The Windows installer is unsigned. User data stays in AppData. Uninstall through Windows Settings → Apps → Installed apps.
+Extract **SkyTune-v3.1.1-Windows-x64.zip** and run **SkyTuneSetup.exe**. Review the installer terms, choose your installation folder and shortcuts, then install. Install over your existing SkyTune folder to upgrade. The Electron app, Python Trimline backend and Intel PresentMon recorder are included. The Windows installer is unsigned. User data stays in AppData. Uninstall through Windows Settings → Apps → Installed apps.
 
 ## Compatibility
 
