@@ -1,9 +1,9 @@
 {
   "name": "skytune",
   "productName": "SkyTune",
-  "description": "Graphics optimiser for Microsoft Flight Simulator 2020 and 2024",
+  "description": "Game performance library, benchmarks and MSFS graphics tools",
   "author": "Sierra Originals",
-  "version": "3.0.1",
+  "version": "3.1.0",
   "private": true,
   "main": "main.cjs",
   "scripts": {

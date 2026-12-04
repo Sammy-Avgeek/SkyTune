@@ -1,4 +1,14 @@
-NR setup and manual recovery
+# SkyTune 3.1 — Compatibility
+
+The Game Library accepts user-selected Windows game executables and reads installed Steam manifests. It does not require an MSFS configuration file. Timed benchmarks use the bundled, checksum-verified Intel PresentMon console recorder and capture the verified game process ID. Available frame data depends on Windows permissions, the rendering path and protection used by the game. Measurements are application-present intervals; final displayed or generated frames are not counted separately.
+
+NVIDIA controls read and update an existing per-application driver profile, with preview, confirmation, closed-game checks and recovery records. These controls are unavailable without a supported NVIDIA driver/profile. Shared profile executable counts are shown before a write. Game notes, benchmark history and recovery files are stored below `%APPDATA%\SkyTune\games`.
+
+Graphics configuration parsing, automatic MSFS presets, cache deletion, Community folder management and NR linking remain specific to MSFS 2020/2024. Other games are not modified by these simulator tools. There is no universal graphics-configuration parser or automatic NR injection.
+
+The focused automated suite covers fixtures, process targeting and mocked driver/recorder operations. Real gameplay and driver behaviour across every game have not been validated.
+
+## NR setup and manual recovery
 SkyTune Setup now downloads and checksum-verifies the complete standard OptiScaler NR v0.10.0 package (1.13 GB download, about 2.03 GB extracted) into %APPDATA%\SkyTune\components\OptiScaler-NR-v0.10.0. Its bundled models and licence files are kept together. Existing verified files are reused on reinstall. An internet connection and sufficient disk space are required.
 If preparation fails, or Skip NR download is selected, SkyTune still installs. Open DLSS 5 for manual installation steps, a direct upstream guide and Open installed NR files. The guide explains the real simulator executable folder, keeping the full model folder, choosing a loader, avoiding mod conflicts, INT8 model requirements, verifying output and recovering after a crash. Connecting the renderer to the simulator can still require manual copying and the renderer's setup tool.
 The proprietary NVIDIA neural runtime is not in the public package. NVIDIA/FP8 models require a separately obtained compatible runtime. Independent INT8 models are included; upstream targets RTX 30/40/50, with hardware validation reported on RTX 5090. NR support and live output on each PC remain unverified. NVIDIA display drivers are not installed or replaced by SkyTune.

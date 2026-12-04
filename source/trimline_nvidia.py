@@ -10,6 +10,7 @@ import datetime
 import json
 from pathlib import Path
 from uuid import uuid4
+from trimline_games import process_name
 
 U32 = c.c_uint32
 HANDLE = c.c_void_p
@@ -148,10 +149,10 @@ class NvidiaError(ValueError):
 
 
 class DriverSession(AbstractContextManager):
-    def __init__(self, edition):
-        if edition not in EXECUTABLES:
+    def __init__(self, edition, executable=None):
+        if executable is None and edition not in EXECUTABLES:
             raise NvidiaError("Choose a recognised MSFS 2020 or 2024 settings file first.")
-        self.exe = EXECUTABLES[edition]
+        self.exe = process_name(executable) if executable else EXECUTABLES[edition]
         self.handle = HANDLE()
         self.profile = HANDLE()
         self.functions = {}
@@ -189,12 +190,12 @@ class DriverSession(AbstractContextManager):
             code = self.call(0xEEE566B2, [HANDLE, TEXT, c.POINTER(HANDLE), c.POINTER(Application)],
                              self.handle, text(self.exe), c.byref(self.profile), c.byref(application), allow=(-163, -166))
             if code:
-                raise NvidiaError(f"The NVIDIA driver has no profile for {self.exe}. Add the simulator in NVIDIA Control Panel → Manage 3D settings → Program Settings, then refresh here.")
+                raise NvidiaError(f"The NVIDIA driver has no profile for {self.exe}. Add the game in NVIDIA Control Panel → Manage 3D settings → Program Settings, then refresh here.")
             for identifier in (0x617BFF9F, 0xDA8466A0):
                 global_profile = HANDLE()
                 self.call(identifier, [HANDLE, c.POINTER(HANDLE)], self.handle, c.byref(global_profile))
                 if not self.profile or self.profile.value == global_profile.value:
-                    raise NvidiaError("NVIDIA did not return a separate simulator profile. SkyTune will not edit global driver settings.")
+                    raise NvidiaError("NVIDIA did not return a separate application profile. SkyTune will not edit global driver settings.")
             self.info = structure(Profile)
             self.call(0x61CD6FD6, [HANDLE, HANDLE, c.POINTER(Profile)], self.handle, self.profile, c.byref(self.info))
             version, branch = U32(), c.create_string_buffer(64)

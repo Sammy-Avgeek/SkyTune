@@ -1,43 +1,50 @@
-# SkyTune 3.0.1
+# SkyTune 3.1
 
-Graphics tuning, maintenance and repeatable flight testing for Microsoft Flight Simulator 2020 and 2024 on Windows x64. Created by **Sierra Originals**, powered by **Trimline Engine**.
+A Windows game library, repeatable performance tests and NVIDIA application-profile controls, alongside the established graphics and maintenance tools for Microsoft Flight Simulator 2020/2024. Created by **Sierra Originals**, powered by **Trimline Engine**.
 
-[Download the Windows release](https://github.com/Sammy-Avgeek/SkyTune/releases/tag/v3.0.1) · [Flightsim.to listing](https://flightsim.to/addon/117307/sky-tune) · [SkyTune YouTube](https://www.youtube.com/channel/UChwInfAzg8ZircKuO2a22nA)
+[Download SkyTune 3.1](https://github.com/Sammy-Avgeek/SkyTune/releases/tag/v3.1.0) · [Flightsim.to](https://flightsim.to/addon/117307/sky-tune) · [YouTube](https://www.youtube.com/channel/UChwInfAzg8ZircKuO2a22nA)
 
-![SkyTune flight desk](screenshots/v3.0.1-flight-desk.png)
+![SkyTune Game Library, shown with sample entries](screenshots/v3.1-game-library.png)
 
-## What changed
+The screenshot uses sample library entries. It does not show a measured result from a real game.
 
-- Navy and teal flight desk with hardware facts, saved drafts and backup shortcuts.
-- Separate PC/VR graphics and display editing, explicit previews, backups and verified Undo.
-- Experimental NR model selection, model-dependent readiness checks and prepared-file checksum verification.
-- Twelve supported NR controls when present, named NR looks per simulator, and staged INT8/off starting points.
-- Mixed-case and UTF-16 renderer configurations, with previous recovery preserved after a denied write.
-- Tools & Help with recorder checks and five guided troubleshooting workflows.
+## New in 3.1
+
+- Add a Windows gameplay executable, or find installed Steam titles and link their actual game executable.
+- Keep favourites and settings notes for each game. Launch Steam-linked games through Steam, or use the selected executable for other entries.
+- Record 30, 60 or 90 seconds with Intel PresentMon, save named tests and compare presented FPS, 1% lows and frame intervals.
+- Match the selected executable to its running process and record that process ID, avoiding a different game with the same filename.
+- Read supported NVIDIA application-profile settings, preview changes, confirm a write and review the previous SkyTune values for recovery.
+- Keep game notes, benchmarks and driver recovery files in `%APPDATA%\SkyTune\games`. Removing a library entry keeps the game and benchmark files.
 
 ## Install
 
-Extract the Windows ZIP and run SkyTuneSetup.exe. Read and accept the installer agreement if you agree, choose your shortcuts and install for your Windows user. The app, Go installer and Intel PresentMon recorder are included. The installer is unsigned. Settings, profiles, captures and recovery data use AppData.
+Extract **SkyTune-v3.1.0-Windows-x64.zip** and run **SkyTuneSetup.exe**. Review the installer terms, choose your installation folder and shortcuts, then install. Install over your existing SkyTune folder to upgrade. The Electron app, Python Trimline backend and Intel PresentMon recorder are included. The Windows installer is unsigned. User data stays in AppData. Uninstall through Windows Settings → Apps → Installed apps.
 
-Select your simulator and close MSFS before confirming graphics or renderer changes. Read the proposed values, apply selected changes, then restart the simulator to check the result.
+## Compatibility
 
-## Experimental NR
+Any selectable Windows gameplay EXE can be added. Recording depends on Windows permissions, PresentMon and the game's rendering path; some protected games cannot supply usable frame data. Measurements describe application presents, not final displayed or generated FPS. Run the same scene under equivalent conditions and repeat tests before drawing conclusions.
 
-SkyTune configures a separately deployed compatible OptiScaler NR renderer. Setup can prepare the pinned package in AppData; deployment beside the simulator executable is a separate step described in the app. NVIDIA/FP8 models require a compatible proprietary runtime supplied separately. Independent INT8/NVFP4 models use the package files on supported hardware. File checks and saved controls do not prove live output. Live NR compatibility and FPS gains have not been verified by this release's automated tests.
+NVIDIA controls require a supported NVIDIA driver and an existing application profile. The preview shows how many executable entries share the profile. Global driver settings are not edited. Close the selected game before saving driver changes.
 
-This is original SkyTune integration. OptiShade's Fusion Engine, live effects editor and glass-cockpit fix are not included. The NR controls follow the [pinned upstream configuration](https://github.com/wilsjo2/OptiScaler-DLSSNR-PreSR-Multipass/releases/tag/v0.10.0).
+Native graphics editing, PC/VR profiles, drafts, AI advice, cache cleanup, Community isolation and NR linking remain **MSFS-specific**. Adding another game does not make its proprietary settings format editable or deploy DLSS/NR into it.
 
-## Development and checks
+## MSFS and experimental NR
 
-Electron interface, Python backend, Go setup. See source/build_desktop.ps1 for the verified local Electron archive and Forge build. Python 3.14 and Go 1.24 or later are used for current validation.
+MSFS tools retain preview, backups and verified Undo, independent PC/VR settings, saved profiles and PresentMon flight tests. Clear caches only after reviewing the proposed cleanup; deleted caches rebuild and cannot be restored by graphics Undo.
+
+Optional NR uses a separately deployed compatible OptiScaler NR renderer. Setup can prepare the pinned package in AppData; deployment beside the simulator is a separate step explained in the app. NVIDIA/FP8 models need a separately obtained compatible proprietary runtime. Independent INT8/NVFP4 models use the package files on supported hardware. File checks and saved controls do not prove live rendering. NR is experimental; no FPS improvement is guaranteed. OptiShade's Fusion Engine, live effects editor and glass-cockpit fix are not bundled.
+
+## Development and validation
+
+Electron interface, Python backend, Go setup. Build with `source/build_desktop.ps1`, the locked Forge dependencies and the verified Electron archive.
 
 ```powershell
 python source/tests/run_release_checks.py
 python source/tests/prepare_installer_test_payload.py
-cd source/wizard
-go test ./...
+go -C source/wizard test ./...
 ```
 
-The focused release suite covers NR models/looks/encoding/recovery, components, drafts, native PC/VR controls, previews, Undo, recording and update checks. Legacy tests remain in the source for reference; this is not a claim that the entire historical suite is green. Installer and installed Electron workflows were also checked against disposable sample simulator files. Screenshots use sample settings.
+The focused Python suite ran 158 tests: 156 passed and two skipped. Go tests passed. Development and packaged Electron workflows passed using disposable game/simulator fixtures, including search, favourites, notes, benchmark comparison, process selection and preserved UserCfg bytes. Actual gameplay and driver behaviour across every game have not been validated. Historical legacy tests remain for reference; the entire historical suite is not claimed green.
 
-Source work is AI-assisted and reviewed through code inspection and automated checks. Copyright © 2026 Sierra Originals. Third-party components retain their licences and notices.
+AI-assisted source, reviewed through inspection and automated checks. Copyright © 2026 Sierra Originals. Third-party components retain their own licences and notices.

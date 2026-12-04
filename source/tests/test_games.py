@@ -1,0 +1,149 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch, Mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from trimline_games import GameLibrary, process_name, vdf, game_process_id
+from trimline_engine import TrimlineEngine
+from trimline_presentmon import PresentMon, frame_summary
+from trimline_nvidia import DriverSession
+
+
+class GamesTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.enterContext(patch.dict(os.environ, {'APPDATA': str(self.root / 'Roaming')}))
+        self.exe = self.root / 'My Game' / 'Racing Game.exe'; self.exe.parent.mkdir()
+        self.exe.write_bytes(b'MZsample executable fixture, never run')
+        self.engine = TrimlineEngine()
+        self.game = self.engine.game_add(str(self.exe))
+
+    def measured(self, seconds=30):
+        file = self.root / 'frames.csv'
+        file.write_text('Application,ProcessID,SwapChainAddress,MsBetweenPresents\n' +
+                        (self.exe.name + ',123,0x1,20\n') * (seconds * 50), encoding='utf-8')
+        return frame_summary(file, self.exe.name, seconds)
+
+    def sample(self, token='sample', settings='High', game=None):
+        target = game or self.game
+        self.engine.presentmon.result = {'token': token, 'source': 'game:' + target['id'],
+                                        'settings': {'summary': settings}, 'metrics': self.measured()}
+
+    def test_arbitrary_game_without_usercfg_and_persistence(self):
+        before = self.exe.read_bytes()
+        self.engine.game_update(self.game['id'], 'My racer', '1440p\nHigh', True)
+        fresh = TrimlineEngine().game_library()['items']
+        self.assertEqual(len(fresh), 1)
+        self.assertEqual(fresh[0]['name'], 'My racer'); self.assertTrue(fresh[0]['favourite'])
+        self.assertTrue(fresh[0]['available']); self.assertEqual(self.exe.read_bytes(), before)
+        self.assertEqual(self.engine.game_add(str(self.exe))['id'], self.game['id'])
+        self.assertEqual(len(self.engine.game_library()['items']), 1)
+
+    def test_executable_validation_and_process_flags(self):
+        for bad in ('../game.exe', '--output_stdout.exe', 'x.exe\n', 'C:\\game.exe', 'bad.exe /run', 'bad.exe:stream'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError): process_name(bad)
+        not_exe = self.root / 'bogus.exe'; not_exe.write_text('not an executable')
+        with self.assertRaises(ValueError): self.engine.game_add(str(not_exe))
+        self.assertEqual(DriverSession(None, executable=self.exe.name).exe, self.exe.name)
+
+    def test_steam_multilibrary_manifest_and_path_containment(self):
+        steam, other = self.root / 'Steam', self.root / 'Another Library'
+        (steam / 'steamapps').mkdir(parents=True); apps = other / 'steamapps'; apps.mkdir(parents=True)
+        folder = apps / 'common' / 'Racer'; folder.mkdir(parents=True)
+        (steam / 'steamapps/libraryfolders.vdf').write_text('"libraryfolders" { "0" { "path" ' + json.dumps(str(other)) + ' } }')
+        (apps / 'appmanifest_123.acf').write_text('"AppState" { "appid" "123" "name" "Steam Racer" "installdir" "Racer" }')
+        (apps / 'appmanifest_999.acf').write_text('"AppState" { "appid" "999" "name" "Escape" "installdir" "../Outside" }')
+        result = self.engine.games.discover([steam])['items']
+        self.assertEqual([row['id'] for row in result], ['123'])
+        with self.assertRaises(ValueError): self.engine.game_add(str(self.exe), steam_id='123')
+        exe = folder / 'Game.exe'; exe.write_bytes(b'MZfixture')
+        linked = self.engine.game_add(str(exe), steam_id='123')
+        self.assertEqual(linked['name'], 'Steam Racer'); self.assertEqual(linked['steam_id'], '123')
+
+    def test_malformed_library_is_never_overwritten(self):
+        self.engine.games.file.write_text('{broken')
+        with self.assertRaises(ValueError): self.engine.game_add(str(self.exe))
+        self.assertEqual(self.engine.games.file.read_text(), '{broken')
+
+    def test_missing_game_keeps_notes_and_tests_accessible(self):
+        self.sample(); self.engine.game_benchmark_save(self.game['id'], 'sample', 'Baseline', 'Track', 'High')
+        self.exe.unlink()
+        self.assertFalse(self.engine.game_library()['items'][0]['available'])
+        self.assertEqual(len(self.engine.game_benchmarks(self.game['id'])['items']), 1)
+        with self.assertRaises(ValueError): self.engine.game_target(self.game['id'])
+
+    def test_recording_targets_game_and_captures_only_verified_binary(self):
+        recorder = PresentMon(); recorder.binary = self.root / 'PresentMon.exe'; recorder.binary.write_bytes(b'verified fixture')
+        child = Mock(); child.poll.return_value = None
+        with patch('trimline_presentmon.SHA256', hashlib.sha256(recorder.binary.read_bytes()).hexdigest()), \
+             patch('trimline_presentmon.subprocess.Popen', return_value=child) as launch:
+            result = recorder.start_process(self.exe.name, 'game:' + self.game['id'], {}, 30)
+            args = launch.call_args.args[0]
+            self.assertEqual(args[args.index('--process_name') + 1], self.exe.name)
+            self.assertEqual(result['state'], 'recording')
+            child.poll.return_value = 0; recorder.cancel()
+        recorder.binary.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'verified'): recorder.start_process(self.exe.name, 'game:x', {}, 30)
+
+    def test_capture_start_requires_running_selected_process(self):
+        with patch('trimline_engine.game_process_id', return_value=0):
+            with self.assertRaisesRegex(ValueError, 'Start the selected game'): self.engine.game_capture_start(self.game['id'], 30)
+        with patch('trimline_engine.game_process_id', return_value=123), patch.object(self.engine.presentmon, 'start_process', return_value={'state':'recording'}) as start:
+            self.engine.game_capture_start(self.game['id'], 60, 'High', True)
+            self.assertEqual(start.call_args.args, (self.exe.name, 'game:' + self.game['id'], {'summary':'High'}, 60, True))
+            self.assertEqual(start.call_args.kwargs, {'process_id':123})
+
+    def test_same_filename_different_game_is_not_captured(self):
+        listing = Mock(returncode=0, stdout='"Racing Game.exe","123","Console","1","1 K"\n')
+        with patch('trimline_games.subprocess.run', return_value=listing), patch('trimline_games.process_image', return_value=str(self.root / 'Other/Racing Game.exe')):
+            self.assertEqual(game_process_id(str(self.exe)), 0)
+        with patch('trimline_games.subprocess.run', return_value=listing), patch('trimline_games.process_image', return_value=str(self.exe)):
+            self.assertEqual(game_process_id(str(self.exe)), 123)
+
+    def test_samples_cannot_cross_games_or_changed_settings(self):
+        second = self.root / 'Other.exe'; second.write_bytes(b'MZfixture'); other = self.engine.game_add(str(second))
+        self.sample()
+        with self.assertRaises(ValueError): self.engine.game_benchmark_save(other['id'], 'sample', 'Wrong game', '', 'High')
+        with self.assertRaises(ValueError): self.engine.game_benchmark_save(self.game['id'], 'sample', 'Wrong settings', '', 'Low')
+        self.assertEqual(self.engine.game_benchmarks(self.game['id'])['items'], [])
+
+    def test_comparison_uses_actual_metrics_and_warns_on_conditions(self):
+        self.sample('a'); first = self.engine.game_benchmark_save(self.game['id'], 'a', 'Before', 'Track A', 'High')
+        self.sample('b'); self.engine.presentmon.result['metrics']['present_fps'] = 55
+        second = self.engine.game_benchmark_save(self.game['id'], 'b', 'After', 'Track B', 'High')
+        result = self.engine.game_compare(self.game['id'], first['id'], second['id'])
+        self.assertEqual(result['changes'][0]['delta'], 5)
+        self.assertTrue(result['warnings']); self.assertIsNone(self.engine.presentmon.result)
+        self.assertIn('Presented frame intervals', self.engine.game_report(self.game['id'], first['id'], second['id'])['text'])
+        with self.assertRaises(ValueError): self.engine.game_compare(self.game['id'], first['id'], first['id'])
+
+    def test_remove_only_library_entry_not_game_or_history(self):
+        self.sample(); self.engine.game_benchmark_save(self.game['id'], 'sample', 'Baseline', 'Track', 'High')
+        history = self.engine.games.root / self.game['id'] / 'benchmarks.json'; original = history.read_bytes()
+        self.engine.game_remove(self.game['id'])
+        self.assertEqual(self.engine.game_library()['items'], []); self.assertTrue(self.exe.is_file())
+        self.assertEqual(history.read_bytes(), original)
+        self.engine.game_add(str(self.exe)); self.assertEqual(len(self.engine.game_benchmarks(self.game['id'])['items']), 1)
+
+    def test_driver_apply_requires_selected_game_closed(self):
+        self.engine.game_driver_id = self.game['id']
+        with patch('trimline_engine.game_running', return_value=True), patch.object(self.engine.game_driver, 'apply') as apply:
+            with self.assertRaisesRegex(ValueError, 'Close the selected game'): self.engine.game_nvidia_apply('token')
+            apply.assert_not_called()
+        with patch('trimline_engine.game_running', return_value=None), patch.object(self.engine.game_driver, 'apply') as apply:
+            with self.assertRaisesRegex(ValueError, 'could not verify'): self.engine.game_nvidia_apply('token')
+            apply.assert_not_called()
+        with patch('trimline_engine.game_running', return_value=False), patch.object(self.engine.game_driver, 'apply', return_value={'changed':1}) as apply:
+            self.assertEqual(self.engine.game_nvidia_apply('token'), {'changed':1})
+
+    def test_steam_parser_rejects_unbalanced_input(self):
+        with self.assertRaises(ValueError): vdf('"AppState" { "name" "Game"')
+
+
+if __name__ == '__main__': unittest.main()

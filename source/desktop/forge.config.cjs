@@ -16,7 +16,7 @@ module.exports = {
     ignore: [/^\/node_modules(?:\/|$)/, /^\/(?:forge\.config\.cjs|package-lock\.json|\.gitignore)$/],
     win32metadata: {
       CompanyName: 'Sierra Originals',
-      FileDescription: 'SkyTune graphics optimiser for Microsoft Flight Simulator',
+      FileDescription: 'SkyTune game performance and graphics tools',
       InternalName: 'SkyTune',
       OriginalFilename: 'SkyTune.exe',
     },
