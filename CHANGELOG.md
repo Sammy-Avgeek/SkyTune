@@ -1,5 +1,11 @@
 # Changelog – SkyTune for MSFS 2020/2024
 
+## v3.1.1 — 2026-12-04
+
+- Simplified the product name to SkyTune throughout app branding and welcome messages.
+- Kept release numbers in version and update information, separate from the product name.
+- Retained the Game Library, benchmarks, NVIDIA profiles and MSFS tools from v3.1.0.
+
 ## v3.1.0 — 2026-12-04
 
 - Added a Windows Game Library with executable selection, Steam library discovery, favourites, settings notes and launch/folder actions.
