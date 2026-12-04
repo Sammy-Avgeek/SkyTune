@@ -1,6 +1,7 @@
 const el = (id) => document.getElementById(id);
 const api = window.skyTune;
 const navigationIcons = {
+  games: ['M3 6h18v13H3z','M7 10v5M4.5 12.5h5M15 11h.01M18 14h.01'],
   home: ['M3 10 12 3l9 7v10H6V10','M9 20v-7h6v7'],
   library: ['M3 4h18v13H3z','M8 21h8M12 17v4'],
   preflight: ['M8 4H5v17h14V4h-3','M8 2h8v4H8z','m8 12 2 2 5-5M8 18h7'],
@@ -240,6 +241,7 @@ function refreshControls() {
   for (const button of el('advanced-controls').querySelectorAll('[data-reset]')) button.disabled = state.busy || button.closest('[data-path]').dataset.staged !== 'true';
   el('working').hidden = !state.busy;
   document.querySelector('main').setAttribute('aria-busy', String(state.busy));
+  if (typeof refreshGameControls === 'function') refreshGameControls();
 }
 
 async function perform(task, progress = '') {
@@ -1004,16 +1006,21 @@ async function showTools() {
 function showPage(page) {
   state.page = page;
   message('');
-  for (const name of ['home', 'library', 'preflight', 'optimiser', 'profiles', 'flights', 'journal', 'advisor', 'cleaner', 'updates', 'dlss5', 'nvidia', 'backups', 'advanced', 'settings', 'tools']) {
+  for (const name of ['home', 'games', 'library', 'preflight', 'optimiser', 'profiles', 'flights', 'journal', 'advisor', 'cleaner', 'updates', 'dlss5', 'nvidia', 'backups', 'advanced', 'settings', 'tools']) {
     el(name).hidden = page !== name;
     el(`${name}-nav`).classList.toggle('current', page === name);
     if (page === name) el(`${name}-nav`).setAttribute('aria-current', 'page');
     else el(`${name}-nav`).removeAttribute('aria-current');
   }
+  document.querySelector('.sim-picker').hidden = page === 'games';
+  el('game-topbar').hidden = page !== 'games';
+  el('refresh').hidden = page === 'games';
+  el('saved-drafts-open').hidden = page === 'games';
   window.scrollTo(0, 0);
 }
 
 async function refreshPageData() {
+  if (state.page === 'games') await showGames();
   if (state.page === 'tools') await showTools();
   if (state.page === 'settings') renderAppUpdate(await api.appUpdateStatus());
   if (state.page === 'advanced') await showAdvancedControls();
@@ -1683,6 +1690,7 @@ el('open-data').onclick = () => perform(() => api.openDataFolder());
 el('creator-youtube').onclick = () => perform(() => api.openCreatorChannel('youtube'));
 
 const QUICK_JUMP_ITEMS = [
+  { title: 'Game Library', desc: 'Windows games, Steam discovery, benchmarks and per-game NVIDIA controls', run: () => navigate('games') },
   { title: 'Tools & Help', desc: 'Verify PresentMon, check NR setup and troubleshoot common problems', run: () => navigate('tools') },
   { title: 'Saved graphics drafts', desc: 'Continue PC or VR choices saved for later', run: () => perform(openSavedDrafts) },
   { title: 'Check for app updates', desc: 'Compare with the published SkyTune release', run: () => {showPage('settings');perform(async () => {await showPreferences();await checkAppUpdate();});} },

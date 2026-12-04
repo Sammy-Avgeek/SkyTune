@@ -428,7 +428,7 @@ func (w *setupWindow) render() {
 		user32.NewProc("SetFocus").Call(w.next)
 		return
 	}
-	w.label("Graphics tuning and flight tests for MSFS 2020 and 2024. Setup includes PresentMon and downloads NR components (1.13 GB).", 134, 44)
+	w.label("Game benchmarks, NVIDIA profiles and MSFS graphics tools. Includes PresentMon; optional NR components download separately (1.13 GB).", 134, 44)
 	w.locationInfo = w.control("STATIC", "", 0, 28, 181, 564, 36, 0, 0, w.small)
 	w.readOnly = w.control("EDIT", strings.ReplaceAll(terms, "\n", "\r\n"), idAgreement, 42, 236, 538, 164,
 		wsTabStop|0x0800|0x0004|0x0040|0x00200000, 0, w.normal)
@@ -664,7 +664,7 @@ foreach ($path in $paths) {
     $shortcut.TargetPath = $env:SKYTUNE_SHORTCUT_TARGET
     $shortcut.WorkingDirectory = Split-Path -LiteralPath $env:SKYTUNE_SHORTCUT_TARGET
     $shortcut.IconLocation = "$($env:SKYTUNE_SHORTCUT_TARGET),0"
-    $shortcut.Description = 'SkyTune for Microsoft Flight Simulator'
+    $shortcut.Description = 'SkyTune game performance and graphics tools'
     $shortcut.Save()
 }`
 	command := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)

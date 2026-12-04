@@ -30,6 +30,8 @@ from trimline_advanced import describe as describe_advanced, plan as plan_advanc
 import trimline_ai_settings
 from trimline_app_updates import AppUpdates
 from trimline_drafts import SettingsDrafts, draft_key, clean_values
+from trimline_games import GameLibrary, clean_text as game_text, running as game_running, game_process_id
+from trimline_nvidia import DriverSession
 
 
 DISPLAY_PREFERENCES = {"Video/AntiAliasing", "Video/FrameGeneration", "Video/DLSSG", "Video/NBFramesToGenerate",
@@ -73,6 +75,97 @@ class TrimlineEngine:
         self.presentmon = PresentMon()
         self.library = SimulatorLibrary()
         self.dlss5 = Dlss5Controls()
+        self.games = GameLibrary()
+        self.game_driver = NvidiaControls(session=lambda exe: DriverSession(None, executable=exe))
+        self.game_driver_id = None
+
+    def game_library(self):
+        return self.games.list()
+
+    def game_discover(self):
+        return self.games.discover()
+
+    def game_steam_folder(self, steam_id):
+        row = self.games.discovered.get(steam_id)
+        if not row:
+            raise ValueError('Scan Steam again before choosing the game executable.')
+        return row
+
+    def game_add(self, exe, name='', steam_id=''):
+        return self.games.add(exe, name, steam_id)
+
+    def game_update(self, item_id, name, notes='', favourite=False):
+        return self.games.update(item_id, name, notes, favourite)
+
+    def game_remove(self, item_id):
+        return self.games.remove(item_id)
+
+    def game_target(self, item_id):
+        game = self.games.get(item_id)
+        return {'exe': game['exe'], 'folder': os.path.dirname(game['exe']),
+                'steam_id': game.get('steam_id', '')}
+
+    def game_benchmarks(self, item_id):
+        return self.games.benchmarks(item_id)
+
+    def game_capture_start(self, item_id, seconds, settings='', elevated=False):
+        game = self.games.get(item_id)
+        pid = game_process_id(game['exe'])
+        if not pid:
+            raise ValueError('Start the selected game and load into gameplay before recording.' if pid == 0 else
+                             'Windows could not verify that the selected game is running. Try again.')
+        summary = game_text(settings, 1000, 'settings summary')
+        return self.presentmon.start_process(game['process'], 'game:' + item_id, {'summary': summary}, seconds, elevated, process_id=pid)
+
+    def game_benchmark_save(self, item_id, token, name, scene='', settings=''):
+        self.games.get(item_id)
+        summary = game_text(settings, 1000, 'settings summary')
+        metrics = self.presentmon.take(token, 'game:' + item_id, {'summary': summary})
+        result = self.games.save_benchmark(item_id, name, scene, summary, metrics)
+        self.presentmon.result = None
+        return result
+
+    def game_compare(self, item_id, first_id, second_id):
+        return self.games.compare(item_id, first_id, second_id)
+
+    def game_report(self, item_id, first_id, second_id):
+        result = self.game_compare(item_id, first_id, second_id)
+        lines = ['SkyTune game benchmark comparison', result['first']['game'],
+                 'Presented frame intervals measured with Intel PresentMon; generated/displayed FPS is not measured.', '']
+        for heading, row in (('Baseline', result['first']), ('After', result['second'])):
+            lines += [heading + ': ' + row['name'], 'Recorded: ' + row['created'],
+                      'Scene: ' + (row['scene'] or 'Not recorded'), 'Settings: ' + (row['settings'] or 'Not recorded')]
+        lines += ['', *[f"{row['label']}: {row['before']} → {row['after']} ({row['delta']:+g})" for row in result['changes']],
+                  '', *result['warnings'], 'A single comparison is not proof of a repeatable improvement.']
+        return {'text': '\n'.join(lines)}
+
+    def game_nvidia_scan(self, item_id):
+        game = self.games.get(item_id)
+        self.game_driver_id = None
+        result = self.game_driver.scan(game['process'], self.games.root / item_id / 'driver-backups')
+        for row in result.get('settings', []):
+            row['help'] = row['help'].replace('simulator', 'game').replace('same flight', 'same scene')
+            for choice in row['choices']:
+                choice['label'] = choice['label'].replace('simulator', 'game')
+        return result
+
+    def game_nvidia_preview(self, item_id, values=None, restore=False):
+        self.game_driver.review = None
+        self.game_driver_id = None
+        if type(restore) is not bool:
+            raise ValueError('Choose a driver operation from the controls shown.')
+        game = self.games.get(item_id)
+        result = self.game_driver.preview(game['process'], self.games.root / item_id / 'driver-backups', values or {}, restore)
+        self.game_driver_id = item_id
+        return result
+
+    def game_nvidia_apply(self, token):
+        game = self.games.get(self.game_driver_id)
+        status = game_running(game['process'])
+        if status is not False:
+            raise ValueError('Close the selected game before saving driver settings.' if status else
+                             'Windows could not verify that the game is closed. Try again.')
+        return self.game_driver.apply(token)
 
     def dlss5_scan(self, path):
         return self.dlss5.scan(path, self.inspect(path)["edition"])
@@ -991,7 +1084,10 @@ def serve():
              "preflight", "preflight_save", "preflight_task", "preflight_finish", "finish_setup", "session_history", "session_report",
              "dlss5_scan", "dlss5_attach", "dlss5_preview", "dlss5_apply", "prepare_nr_components", "display_controls", "display_preview",
              "advanced_controls", "advanced_preview", "ai_settings", "ai_settings_save", "ai_key_remove", "app_update_status", "app_update_check",
-             "drafts", "draft_save", "draft_resume", "draft_clear")
+             "drafts", "draft_save", "draft_resume", "draft_clear",
+             "game_library", "game_discover", "game_steam_folder", "game_add", "game_update", "game_remove", "game_target",
+             "game_benchmarks", "game_capture_start", "game_benchmark_save", "game_compare", "game_report",
+             "game_nvidia_scan", "game_nvidia_preview", "game_nvidia_apply")
     commands = {name: getattr(engine, name) for name in names}
     for line in sys.stdin:
         request_id = None

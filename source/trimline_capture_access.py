@@ -14,7 +14,7 @@ class ShellExecuteInfo(c.Structure):
 
 
 class ElevatedRecorder:
-    def __init__(self, binary, folder, edition, seconds):
+    def __init__(self, binary, folder, edition, seconds, process=None, process_id=None):
         self.folder = folder
         self.handle = None
         self.kernel = c.WinDLL("kernel32", use_last_error=True)
@@ -30,7 +30,10 @@ class ElevatedRecorder:
         info.fMask = 0x40 | 0x100 | 0x400
         info.verb = "runas"
         info.file = str(binary)
-        info.parameters = subprocess.list2cmdline(["--folder", str(folder), "--edition", edition, "--seconds", str(seconds)])
+        target = ["--process", process] if process else ["--edition", edition]
+        if process_id:
+            target += ['--process-id', str(process_id)]
+        info.parameters = subprocess.list2cmdline(["--folder", str(folder), *target, "--seconds", str(seconds)])
         info.directory = str(binary.parent)
         info.show = 0
         ole = c.WinDLL("ole32")

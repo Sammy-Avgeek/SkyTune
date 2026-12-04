@@ -1,0 +1,246 @@
+'use strict';
+
+const gameDesk = {items: [], selected: '', tests: [], driver: null, review: null, capture: null, timer: null};
+const gameNode = (tag, text, className = '') => {
+  const node = document.createElement(tag); node.textContent = text; node.className = className; return node;
+};
+const currentGame = () => gameDesk.items.find(row => row.id === gameDesk.selected);
+const gameSampleHeld = () => ['recording', 'ready'].includes(gameDesk.capture?.state);
+
+function refreshGameControls() {
+  const game = currentGame(), held = gameSampleHeld(), recording = gameDesk.capture?.state === 'recording';
+  for (const id of ['games-add', 'games-steam', 'game-remove']) el(id).disabled ||= held;
+  for (const button of el('game-list').querySelectorAll('button')) button.disabled = state.busy || held;
+  for (const button of el('steam-results').querySelectorAll('button')) button.disabled = state.busy || held;
+  for (const id of ['game-launch', 'game-folder', 'game-record', 'game-record-elevated', 'game-driver-read']) el(id).disabled ||= !game?.available;
+  for (const id of ['game-test-settings', 'game-duration']) el(id).disabled ||= held;
+  el('game-record').disabled ||= held;
+  el('game-record-elevated').disabled ||= held;
+  el('game-record-cancel').hidden = !recording;
+  el('game-record-save').hidden = gameDesk.capture?.state !== 'ready';
+  el('game-record-discard').hidden = gameDesk.capture?.state !== 'ready';
+  el('game-record-save').disabled ||= !el('game-test-name').value.trim();
+  for (const id of ['game-compare', 'game-export']) el(id).disabled ||= gameDesk.tests.length < 2 || el('game-before').value === el('game-after').value;
+  el('game-driver-preview').disabled ||= !gameDesk.driver?.available;
+  el('game-driver-undo').disabled ||= !gameDesk.driver?.can_restore;
+  el('game-driver-apply').disabled ||= !gameDesk.review?.changes.length;
+  for (const node of el('game-driver-controls').querySelectorAll('input,select')) node.disabled = state.busy || node.dataset.unsupported === 'true';
+}
+
+async function showGames() {
+  gameDesk.items = (await api.gameLibrary()).items;
+  if (!currentGame()) gameDesk.selected = gameDesk.items[0]?.id || '';
+  renderGameList();
+  await renderGameDetail();
+}
+
+function renderGameList() {
+  const query = el('game-search').value.trim().toLocaleLowerCase();
+  const rows = gameDesk.items.filter(row => (!el('game-favourites').checked || row.favourite) && row.name.toLocaleLowerCase().includes(query));
+  el('games-count').textContent = gameDesk.items.length + ' saved';
+  el('game-list').replaceChildren(...rows.map(row => {
+    const button = document.createElement('button'); button.className = 'game-card'; button.dataset.gameId = row.id;
+    button.classList.toggle('selected', row.id === gameDesk.selected); button.setAttribute('aria-pressed', String(row.id === gameDesk.selected));
+    button.append(gameNode('span', row.favourite ? '★' : row.name.slice(0, 1).toUpperCase(), 'game-monogram'),
+      gameNode('strong', row.name), gameNode('small', row.available ? row.process : 'Executable missing'));
+    button.onclick = () => perform(async () => {
+      if (gameSampleHeld()) return;
+      gameDesk.selected = row.id; resetGameDriver(); renderGameList(); await renderGameDetail(true);
+    });
+    return button;
+  }));
+  if (!rows.length) el('game-list').append(gameNode('p', gameDesk.items.length ? 'No games match this filter.' : 'Your games will appear here.', 'empty'));
+}
+
+async function renderGameDetail(reset = false) {
+  const game = currentGame();
+  el('game-detail').hidden = !game; el('game-empty').hidden = !!game;
+  if (!game) return;
+  el('game-name').textContent = game.name; el('game-edit-name').value = game.name;
+  el('game-favourite').checked = game.favourite; el('game-notes').value = game.notes;
+  el('game-source').textContent = game.steam_id ? 'STEAM / GAME PROFILE' : 'WINDOWS / GAME PROFILE';
+  el('game-exe').textContent = game.exe;
+  el('game-availability').textContent = game.available ? 'Ready · ' + game.process : 'This executable is missing. Add the game from its new location; saved tests are still available here.';
+  if (reset) {
+    gameDesk.capture = null; el('game-test-name').value = ''; el('game-test-scene').value = ''; el('game-test-settings').value = '';
+    el('game-capture-result').hidden = true; el('game-capture-progress').hidden = true;
+    frameGraph('game-frame-graph', []);
+    el('game-record-status').textContent = 'Eight seconds to switch back to your game before recording starts.';
+    el('game-record-elevated').hidden = true;
+  }
+  await loadGameTests();
+}
+
+async function addGame(steamId = '') {
+  const game = await api.addGame(steamId);
+  if (game.cancelled) return;
+  gameDesk.selected = game.id; resetGameDriver(); await showGames(); await renderGameDetail(true);
+  message('Game added. Choose a repeatable scene and record your first baseline.');
+}
+
+async function findSteamGames() {
+  const result = await api.discoverGames();
+  el('steam-discovery').hidden = false;
+  el('steam-results').replaceChildren(...result.items.map(row => {
+    const article = gameNode('article', '', 'steam-game');
+    const copy = gameNode('div', ''); copy.append(gameNode('strong', row.name), gameNode('small', row.folder, 'game-path'));
+    const linked = gameDesk.items.some(game => game.steam_id === row.id);
+    const button = gameNode('button', linked ? 'Linked · choose another EXE' : 'Choose game EXE', 'button compact'); button.dataset.task = '';
+    button.onclick = () => perform(() => addGame(row.id)); article.append(copy, button); return article;
+  }));
+  if (!result.items.length) el('steam-results').append(gameNode('p', 'No installed Steam manifests were found. Use Add a game to choose an executable from any launcher.', 'empty'));
+}
+
+async function loadGameTests() {
+  const previous = [el('game-before').value, el('game-after').value];
+  gameDesk.tests = (await api.gameBenchmarks(gameDesk.selected)).items;
+  el('game-test-count').textContent = gameDesk.tests.length ? gameDesk.tests.length + ' saved tests · latest first' : 'Record and save two tests to compare a change.';
+  for (const [index, id] of ['game-before', 'game-after'].entries()) {
+    el(id).replaceChildren(...gameDesk.tests.map(row => new Option(row.name + ' · ' + new Date(row.created).toLocaleString(), row.id)));
+    const fallback = gameDesk.tests[index === 0 && gameDesk.tests.length > 1 ? 1 : 0]?.id || '';
+    el(id).value = gameDesk.tests.some(row => row.id === previous[index]) ? previous[index] : fallback;
+  }
+  el('game-comparison').hidden = true;
+}
+
+function gameMetrics(container, metrics) {
+  container.replaceChildren(...[
+    ['Presented FPS', metrics.present_fps], ['1% low FPS', metrics.low_1_fps], ['99th percentile', metrics.p99_ms + ' ms'],
+  ].map(([label, value]) => {const row = gameNode('div', ''); row.append(gameNode('span', label), gameNode('strong', String(value))); return row;}));
+}
+
+function renderGameCapture(result) {
+  gameDesk.capture = result;
+  const recording = result.state === 'recording';
+  el('game-capture-progress').hidden = !recording;
+  if (recording) {
+    const remaining = Math.max(0, Math.ceil(result.delay - result.elapsed));
+    el('game-record-status').textContent = remaining ? `Switch to your game · starts in ${remaining}s` :
+      `Recording · ${Math.min(result.duration, Math.floor(result.elapsed - result.delay))} / ${result.duration}s. Keep the game in focus.`;
+    el('game-capture-progress').value = Math.max(0, (result.elapsed - result.delay) / result.duration * 100);
+  } else if (result.state === 'ready') {
+    el('game-record-status').textContent = 'Capture complete. Name and save this test, or discard it to record again.';
+    el('game-capture-result').hidden = false; gameMetrics(el('game-capture-result'), result.metrics);
+    recordedGraph('game-frame-graph', result.metrics);
+  } else if (result.state === 'permission_required') {
+    el('game-record-status').textContent = 'Windows denied performance recording. Use the permission button to allow this timed recording.';
+    el('game-record-elevated').hidden = false;
+  }
+  refreshControls();
+}
+
+async function startGameRecording(elevated = false) {
+  const result = await api.startGameCapture(gameDesk.selected, Number(el('game-duration').value), el('game-test-settings').value, elevated);
+  if (result.cancelled) return;
+  el('game-capture-result').hidden = true; frameGraph('game-frame-graph', []);
+  renderGameCapture(result);
+  clearInterval(gameDesk.timer);
+  let polling = false;
+  gameDesk.timer = setInterval(async () => {
+    if (polling || state.busy) return;
+    polling = true;
+    try {
+      const next = await api.captureStatus(); renderGameCapture(next);
+      if (next.state !== 'recording') clearInterval(gameDesk.timer);
+    } catch (error) {
+      clearInterval(gameDesk.timer); gameDesk.capture = null;
+      el('game-record-status').textContent = String(error.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      refreshControls();
+    } finally {polling = false;}
+  }, 1000);
+}
+
+async function discardGameCapture() {
+  clearInterval(gameDesk.timer); await api.cancelCapture(); gameDesk.capture = null;
+  el('game-capture-result').hidden = true; el('game-capture-progress').hidden = true; frameGraph('game-frame-graph', []);
+  el('game-record-status').textContent = 'Ready for another recording. Your saved tests are kept.';
+}
+
+async function compareGameTests() {
+  const result = await api.compareGameBenchmarks(gameDesk.selected, el('game-before').value, el('game-after').value);
+  const output = el('game-comparison'); output.hidden = false;
+  output.replaceChildren(gameNode('h3', result.first.name + ' → ' + result.second.name));
+  for (const row of result.changes) {
+    const line = gameNode('div', '', 'game-compare-row');
+    line.append(gameNode('span', row.label), gameNode('strong', `${row.before} → ${row.after}`), gameNode('span', `${row.delta > 0 ? '+' : ''}${row.delta}`)); output.append(line);
+  }
+  for (const warning of result.warnings) output.append(gameNode('p', warning, 'flight-note'));
+  output.append(gameNode('p', 'Higher FPS and lower frame intervals can indicate smoother performance. Repeat the same scene to check whether a change is consistent.', 'flight-note'));
+}
+
+function resetGameDriver() {
+  gameDesk.driver = gameDesk.review = null; el('game-driver-controls').replaceChildren();
+  el('game-driver-review').hidden = true;
+  el('game-driver-status').textContent = 'Read the profile to see which settings your driver supports.';
+}
+
+async function readGameDriver() {
+  resetGameDriver(); const result = await api.scanGameNvidia(gameDesk.selected); gameDesk.driver = result;
+  el('game-driver-status').textContent = result.available ? `${result.gpu} · driver ${result.driver} · ${result.profile} · ${result.applications} executable entries share this profile.` : result.message;
+  if (!result.available) return;
+  el('game-driver-controls').replaceChildren(...result.settings.map(row => {
+    const group = gameNode('div', '', 'display-control'); const label = gameNode('label', row.label);
+    const select = document.createElement('select'); select.id = 'game-driver-' + row.id; select.dataset.setting = row.id;
+    select.dataset.unsupported = String(!row.supported); select.dataset.task = '';
+    select.replaceChildren(...row.choices.map(choice => new Option(choice.label, choice.id))); label.htmlFor = select.id;
+    group.append(label, gameNode('p', 'Current: ' + row.current, 'flight-note'), select);
+    if (row.custom) {
+      const custom = document.createElement('input'); custom.type = 'number'; custom.min = '1'; custom.max = '1000'; custom.step = '1';
+      custom.placeholder = 'Optional custom FPS cap'; custom.id = 'game-custom-fps'; custom.dataset.task = ''; custom.dataset.unsupported = String(!row.supported);
+      const customLabel = gameNode('label', 'Custom limit (1–1000 FPS)'); customLabel.htmlFor = custom.id;
+      custom.oninput = () => {if (custom.value) select.value = 'keep'; gameDesk.review = null; el('game-driver-review').hidden = true; refreshControls();};
+      group.append(customLabel, custom); select.onchange = () => {custom.value = ''; gameDesk.review = null; el('game-driver-review').hidden = true; refreshControls();};
+    } else select.onchange = () => {gameDesk.review = null; el('game-driver-review').hidden = true; refreshControls();};
+    group.append(gameNode('small', row.help)); return group;
+  }));
+}
+
+async function reviewGameDriver(restore = false) {
+  const values = Object.fromEntries(Array.from(el('game-driver-controls').querySelectorAll('select'), select => [select.dataset.setting, select.value]));
+  const custom = el('game-custom-fps');
+  if (custom?.value) {if (!custom.checkValidity()) {custom.reportValidity(); return;} values.fps = custom.value;}
+  gameDesk.review = null; el('game-driver-review').hidden = true;
+  const result = await api.reviewGameNvidia(gameDesk.selected, values, restore); gameDesk.review = result;
+  el('game-driver-review').hidden = false;
+  el('game-driver-scope').textContent = `${result.profile} · ${result.exe} · ${result.applications} executable entries share this application profile.`;
+  el('game-driver-changes').replaceChildren(...result.changes.map(row => gameNode('p', `${row.label}: ${row.before} → ${row.after}`)));
+  if (!result.changes.length) el('game-driver-changes').append(gameNode('p', 'No changes to save. Choose an option above and preview again.'));
+}
+
+el('games-nav').onclick = () => navigate('games');
+el('games-add').onclick = () => perform(() => addGame());
+el('games-steam').onclick = () => perform(findSteamGames, 'Reading installed Steam manifests…');
+el('games-steam-close').onclick = () => {el('steam-discovery').hidden = true;};
+el('game-search').oninput = el('game-favourites').onchange = () => {renderGameList(); refreshControls();};
+el('game-edit-form').onsubmit = event => {event.preventDefault(); perform(async () => {
+  await api.updateGame(gameDesk.selected, el('game-edit-name').value, el('game-notes').value, el('game-favourite').checked);
+  await showGames(); message('Game notes saved in AppData.');
+});};
+el('game-remove').onclick = () => perform(async () => {const result = await api.removeGame(gameDesk.selected); if (!result.cancelled) {resetGameDriver(); await showGames();}});
+el('game-launch').onclick = () => perform(() => api.launchGame(gameDesk.selected));
+el('game-folder').onclick = () => perform(() => api.openGameFolder(gameDesk.selected));
+el('game-record').onclick = () => perform(() => startGameRecording());
+el('game-record-elevated').onclick = () => perform(() => startGameRecording(true));
+el('game-record-cancel').onclick = el('game-record-discard').onclick = () => perform(discardGameCapture);
+el('game-record-save').onclick = () => perform(async () => {
+  await api.saveGameBenchmark(gameDesk.selected, gameDesk.capture?.token, el('game-test-name').value, el('game-test-scene').value, el('game-test-settings').value);
+  gameDesk.capture = null; await loadGameTests(); el('game-record-status').textContent = 'Test saved. Change one setting, repeat the same scene and record again.';
+});
+el('game-test-name').oninput = refreshControls;
+el('game-before').onchange = el('game-after').onchange = () => {el('game-comparison').hidden = true; refreshControls();};
+el('game-compare').onclick = () => perform(compareGameTests);
+el('game-export').onclick = () => perform(async () => {const result = await api.exportGameComparison(gameDesk.selected, el('game-before').value, el('game-after').value); if (!result.cancelled) message('Game comparison exported.');});
+el('game-driver-read').onclick = () => perform(readGameDriver);
+el('game-driver-preview').onclick = () => perform(() => reviewGameDriver());
+el('game-driver-undo').onclick = () => perform(() => reviewGameDriver(true));
+el('game-driver-panel').onclick = () => perform(() => api.openNvidia('panel'));
+el('game-driver-apply').onclick = () => perform(async () => {
+  const result = await api.applyGameNvidia(gameDesk.review?.token);
+  if (!result.cancelled) {await readGameDriver(); message('Game driver settings saved. Restart the game and compare the same scene.');}
+});
+
+const gamesHome = gameNode('section', '', 'panel home-games');
+gamesHome.append(gameNode('span', 'BEYOND THE FLIGHT DECK', 'eyebrow'), gameNode('h2', 'Bring your other games along.'),
+  gameNode('p', 'A library for Windows games, repeatable performance tests and supported NVIDIA application profiles.'));
+const gamesHomeButton = gameNode('button', 'Open Game Library →', 'button primary'); gamesHomeButton.onclick = () => navigate('games'); gamesHomeButton.dataset.task = '';
+gamesHome.append(gamesHomeButton); el('home').querySelector('.home-hero').after(gamesHome);

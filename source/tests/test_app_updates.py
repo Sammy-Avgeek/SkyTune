@@ -55,7 +55,7 @@ class AppUpdateTests(unittest.TestCase):
             with self.assertRaises(ValueError): version_parts(bad)
 
     def test_upgrade_recomputes_cached_status_without_network(self):
-        with patch('trimline_app_updates.urlopen',return_value=self.response('3.1.0')):
+        with patch('trimline_app_updates.sim.VERSION','3.0.0'),patch('trimline_app_updates.urlopen',return_value=self.response('3.1.0')):
             self.assertEqual(self.service.check()['status'],'available')
         with patch('trimline_app_updates.sim.VERSION','3.1.0'),patch('trimline_app_updates.urlopen') as network:
             self.assertEqual(AppUpdates().status()['status'],'current')

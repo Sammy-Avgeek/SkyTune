@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import msfs_tweaker as sim
 from trimline_capture_access import ElevatedRecorder
+from trimline_games import process_name
 
 VERSION = "2.6.0"
 SHA256 = "b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af"
@@ -28,9 +29,9 @@ def bundled_executable():
     return Path(__file__).with_name("vendor") / "presentmon" / "PresentMon.exe"
 
 
-def frame_summary(file, process, seconds):
+def frame_summary(file, process, seconds, process_id=None):
     if not file.is_file() or not 0 < file.stat().st_size <= MAX_CSV:
-        raise ValueError("PresentMon did not return usable frame data. Load into a flight and keep MSFS in view during the recording.")
+        raise ValueError("PresentMon did not return usable frame data. Load into gameplay and keep the selected game in view during recording.")
     chains = {}
     with file.open("rb") as stream:
         encoding = "utf-16" if stream.read(2) in UTF16_BOMS else "utf-8-sig"
@@ -42,6 +43,8 @@ def frame_summary(file, process, seconds):
         for row in rows:
             if (row["Application"] or "").casefold() != process.casefold():
                 continue
+            if process_id is not None and row['ProcessID'] != str(process_id):
+                continue
             try:
                 frame_ms = float(row["MsBetweenPresents"])
             except (TypeError, ValueError):
@@ -49,11 +52,11 @@ def frame_summary(file, process, seconds):
             if math.isfinite(frame_ms) and 0 < frame_ms <= 60_000:
                 chains.setdefault((row["ProcessID"], row["SwapChainAddress"]), []).append(frame_ms)
     if len({pid for pid, _ in chains}) > 1:
-        raise ValueError("More than one copy of this simulator was captured. Close the extra copy and record again.")
+        raise ValueError("More than one copy of this game was captured. Close the extra copy and record again.")
     frames = max(chains.values(), key=len, default=[])
     span = sum(frames) / 1000
     if len(frames) < 100 or not seconds * .8 <= span <= seconds + 2:
-        raise ValueError("The capture was incomplete. Stay in the same active flight until the timer finishes.")
+        raise ValueError("The capture was incomplete. Stay in the same active scene until the timer finishes.")
     ordered = sorted(frames)
     slow = ordered[-math.ceil(len(ordered) / 100):]
     buckets = [[] for _ in range(seconds)]
@@ -95,23 +98,31 @@ class PresentMon:
                 ("Recording permission is checked when a capture starts." if helper else "Normal recording is available. Run SkyTune Setup to restore the Windows permission helper.")}
 
     def start(self, edition, source, settings, seconds, elevated=False):
+        if edition not in PROCESSES:
+            raise ValueError("Choose MSFS 2020 or 2024 and a recording length.")
+        return self.start_process(PROCESSES[edition], source, settings, seconds, elevated, edition)
+
+    def start_process(self, process, source, settings, seconds, elevated=False, edition=None, process_id=None):
+        process_name(process)
         if self.job:
             raise ValueError("Finish or cancel the current recording first.")
-        if type(elevated) is not bool or type(seconds) is not int or seconds not in DURATIONS or edition not in PROCESSES:
-            raise ValueError("Choose MSFS 2020 or 2024 and a recording length.")
+        if type(elevated) is not bool or type(seconds) is not int or seconds not in DURATIONS:
+            raise ValueError("Choose a recording length of 30, 60 or 90 seconds.")
+        if process_id is not None and (type(process_id) is not int or not 1 <= process_id <= 0xFFFFFFFF):
+            raise ValueError('Choose a running game before recording.')
         if sys.platform != "win32" or not self.binary.is_file():
             raise ValueError("PresentMon is missing. Run SkyTune Setup to restore it.")
         with self.binary.open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != SHA256:
                 raise ValueError("PresentMon could not be verified. Run SkyTune Setup to restore it.")
-        process = PROCESSES[edition]
         token = uuid4().hex
         root = Path(sim.skytune_data_dir()) / "performance"
         root.mkdir(parents=True, exist_ok=True)
         temporary = tempfile.TemporaryDirectory(prefix="capture-", dir=root)
         folder = Path(temporary.name)
         session = "SkyTune-" + token
-        args = [str(self.binary), "--process_name", process, "--output_stdout", "--no_console_stats",
+        target = ["--process_id", str(process_id)] if process_id else ["--process_name", process]
+        args = [str(self.binary), *target, "--output_stdout", "--no_console_stats",
                 "--v1_metrics", "--no_track_input", "--no_track_gpu", "--no_track_display",
                 "--delay", str(DELAY), "--timed", str(seconds), "--terminate_after_timed",
                 "--session_name", session]
@@ -120,7 +131,8 @@ class PresentMon:
                 helper = self.binary.with_name("SkyTuneCapture.exe")
                 if not helper.is_file():
                     raise ValueError("Recording support is missing. Run SkyTune Setup to repair it.")
-                child = ElevatedRecorder(helper, folder, edition, seconds)
+                child = (ElevatedRecorder(helper, folder, edition, seconds) if edition else
+                         ElevatedRecorder(helper, folder, None, seconds, process=process, process_id=process_id))
             else:
                 with (folder / "frames.csv").open("wb") as output, (folder / "capture.log").open("wb") as errors:
                     child = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=output, stderr=errors,
@@ -133,6 +145,7 @@ class PresentMon:
                     "process": process, "session": session, "seconds": seconds, "token": token,
                     "source": source, "settings": settings}
         self.job["elevated"] = elevated
+        self.job['process_id'] = process_id
         self.permission_needed = False
         return self.status()
 
@@ -163,8 +176,8 @@ class PresentMon:
                 self.permission_needed = True
                 return {"state": "permission_required", "installed": True}
             if code != 0:
-                raise ValueError("PresentMon could not start or finish the recording. Check that MSFS is running and try again.")
-            metrics = frame_summary(job["folder"] / "frames.csv", job["process"], job["seconds"])
+                raise ValueError("PresentMon could not finish the recording. Check that the selected game is running and try again.")
+            metrics = frame_summary(job["folder"] / "frames.csv", job["process"], job["seconds"], job.get('process_id'))
             self.result = {key: job[key] for key in ("token", "source", "settings")}
             self.result["metrics"] = metrics
             return self.public_result()

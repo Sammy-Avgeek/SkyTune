@@ -1,5 +1,15 @@
 # Changelog – SkyTune for MSFS 2020/2024
 
+## v3.1.0 — 2026-12-04
+
+- Added a Windows Game Library with executable selection, Steam library discovery, favourites, settings notes and launch/folder actions.
+- Added per-game timed PresentMon recordings, frame interval graphs, named benchmark history, before/after comparisons and text exports.
+- Verified executable paths against running processes and targeted captures by process ID, including the Windows permission helper.
+- Extended NVIDIA profile reading, preview, confirmed writes and recovery to selected games with existing driver profiles.
+- Kept game data in AppData and retained benchmark history when removing a library entry.
+- Added Game Library to Home and Quick Jump; kept native graphics editing and cleanup explicitly scoped to MSFS.
+- Created a new navy/teal Canva website draft with accurate compatibility and release-status wording.
+
 ## v3.0.1 — 2026-12-03
 
 - Added the NR model selector, including independent INT8 models and their distinct runtime requirements.

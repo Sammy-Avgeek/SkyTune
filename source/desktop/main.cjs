@@ -11,6 +11,7 @@ const rendererURL = pathToFileURL(index).href;
 const goals = ['Best visuals', 'Balanced', 'Smooth & steady'];
 const pending = new Map();
 const knownPaths = new Set();
+const knownGames = new Set();
 const creators = new Map();
 let engine;
 let window;
@@ -22,6 +23,7 @@ let updateReview;
 let communityReview;
 let nvidiaReview;
 let dlss5Review;
+let gameDriverReview;
 let writing = false;
 
 function executable(name) {
@@ -51,6 +53,7 @@ function startEngine() {
     replies.close();
     processHandle.stdout?.destroy();
     settingsReview = cacheReview = backupReview = updateReview = communityReview = nvidiaReview = null;
+    gameDriverReview = null;
     if (window && !window.isDestroyed()) window.webContents.send('skytune:engineState', { connected: false });
     for (const request of pending.values()) {
       clearTimeout(request.timer);
@@ -84,6 +87,11 @@ function requirePath(file) {
   return file;
 }
 
+function requireGame(id) {
+  if (!knownGames.has(id)) throw new Error('Choose a game from the library first.');
+  return id;
+}
+
 async function confirmWrite(title, message, detail, operation) {
   if (writing) throw new Error('SkyTune is already writing changes.');
   writing = true;
@@ -98,6 +106,74 @@ async function confirmWrite(title, message, detail, operation) {
 }
 
 const commands = {
+  async gameLibrary() {
+    const result = await request('game_library');
+    knownGames.clear();
+    for (const row of result.items) knownGames.add(row.id);
+    return result;
+  },
+  discoverGames: () => request('game_discover'),
+  async addGame(steamId = '') {
+    const steam = steamId ? await request('game_steam_folder', {steam_id: steamId}) : null;
+    const result = await dialog.showOpenDialog(window, {title: 'Choose the game executable used during gameplay',
+      defaultPath: steam?.folder, properties: ['openFile'], filters: [{name: 'Windows game', extensions: ['exe']}]});
+    if (result.canceled) return {cancelled: true};
+    const game = await request('game_add', {exe: result.filePaths[0], name: steam?.name || '', steam_id: steamId}, true);
+    knownGames.add(game.id);
+    return game;
+  },
+  updateGame: (id, name, notes, favourite) => request('game_update', {item_id: requireGame(id), name, notes, favourite}, true),
+  removeGame: id => confirmWrite('Remove game', 'Remove this game from SkyTune?',
+    'The game, its settings and saved benchmark files are kept.', async () => {
+      const result = await request('game_remove', {item_id: requireGame(id)}, true); knownGames.delete(id); return result;
+    }),
+  async launchGame(id) {
+    const target = await request('game_target', {item_id: requireGame(id)});
+    if (/^[0-9]+$/.test(target.steam_id)) return shell.openExternal('steam://rungameid/' + target.steam_id);
+    await new Promise((resolve, reject) => {
+      const child = spawn(target.exe, [], {cwd: target.folder, detached: true, stdio: 'ignore'});
+      child.once('spawn', () => {child.unref(); resolve();});
+      child.once('error', () => reject(new Error('Windows could not start the game. Open it from its usual launcher.')));
+    });
+    return {launched: true};
+  },
+  async openGameFolder(id) {
+    const target = await request('game_target', {item_id: requireGame(id)});
+    const error = await shell.openPath(target.folder);
+    if (error) throw new Error('Windows could not open the game folder.');
+  },
+  gameBenchmarks: id => request('game_benchmarks', {item_id: requireGame(id)}),
+  startGameCapture(id, seconds, settings, elevated = false) {
+    const params = {item_id: requireGame(id), seconds, settings, elevated};
+    if (elevated) return confirmWrite('Request recording permission', 'Allow this timed recording to request Windows administrator permission?',
+      'Only the bundled performance recorder runs with this permission. SkyTune and the game keep their normal permissions.',
+      () => request('game_capture_start', params));
+    return request('game_capture_start', params);
+  },
+  saveGameBenchmark: (id, token, name, scene, settings) => request('game_benchmark_save', {item_id: requireGame(id), token, name, scene, settings}, true),
+  compareGameBenchmarks: (id, first, second) => request('game_compare', {item_id: requireGame(id), first_id: first, second_id: second}),
+  async exportGameComparison(id, first, second) {
+    const report = await request('game_report', {item_id: requireGame(id), first_id: first, second_id: second});
+    const result = await dialog.showSaveDialog(window, {title: 'Export game comparison', defaultPath: 'SkyTune-game-comparison.txt',
+      filters: [{name: 'Text report', extensions: ['txt']}]});
+    if (result.canceled) return {cancelled: true};
+    await writeFile(result.filePath, report.text, {encoding: 'utf8'}); return {saved: true};
+  },
+  scanGameNvidia(id) {gameDriverReview = null; return request('game_nvidia_scan', {item_id: requireGame(id)});},
+  async reviewGameNvidia(id, values, restore = false) {
+    gameDriverReview = null;
+    gameDriverReview = await request('game_nvidia_preview', {item_id: requireGame(id), values, restore});
+    return gameDriverReview;
+  },
+  applyGameNvidia(token) {
+    if (!gameDriverReview || gameDriverReview.token !== token || !gameDriverReview.changes.length) throw new Error('Preview the driver changes first.');
+    return confirmWrite('Save game driver settings', 'Save these NVIDIA application profile changes?',
+      `Profile: ${gameDriverReview.profile}\nGame: ${gameDriverReview.exe}\n${gameDriverReview.applications} executable entries share this profile.\n\n` +
+      gameDriverReview.changes.map(row => `${row.label}: ${row.before} → ${row.after}`).join('\n') +
+      '\n\nClose the game first. SkyTune saves a recovery record before the driver commit.', async () => {
+        const result = await request('game_nvidia_apply', {token}, true); gameDriverReview = null; return result;
+      });
+  },
   savedDrafts: file => request('drafts', {path: requirePath(file)}),
   saveDraft: (file, kind, scope, values, revision, extended = false) => request('draft_save', {path: requirePath(file), kind, scope, values, revision, extended}, true),
   resumeDraft: (file, kind, scope, revision) => request('draft_resume', {path: requirePath(file), kind, scope, revision}, true),

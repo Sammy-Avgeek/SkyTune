@@ -18,15 +18,36 @@ import (
 
 const presentMonHash = "b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af"
 
+func validProcess(value string) bool {
+	if len(value) < 5 || len(value) > 240 || value != strings.TrimSpace(value) || strings.HasPrefix(value, "-") ||
+		!strings.HasSuffix(strings.ToLower(value), ".exe") || strings.ContainsAny(value, "<>:\"/\\|?*") {
+		return false
+	}
+	for _, character := range value {
+		if character < 32 {
+			return false
+		}
+	}
+	return true
+}
+
 func run() int {
 	folder := flag.String("folder", "", "")
 	edition := flag.String("edition", "", "")
+	gameProcess := flag.String("process", "", "")
+	processID := flag.Uint("process-id", 0, "")
 	seconds := flag.Int("seconds", 0, "")
 	flag.Parse()
-	if flag.NArg() != 0 || (*seconds != 30 && *seconds != 60 && *seconds != 90) {
+	if flag.NArg() != 0 || (*seconds != 30 && *seconds != 60 && *seconds != 90) || uint64(*processID) > 0xFFFFFFFF {
 		return 10
 	}
 	process := map[string]string{"2020": "FlightSimulator.exe", "2024": "FlightSimulator2024.exe"}[*edition]
+	if *gameProcess != "" {
+		if *edition != "" || !validProcess(*gameProcess) {
+			return 10
+		}
+		process = *gameProcess
+	}
 	directory, err := filepath.Abs(*folder)
 	if err != nil || process == "" || !strings.HasPrefix(filepath.Base(directory), "capture-") ||
 		!strings.EqualFold(filepath.Base(filepath.Dir(directory)), "performance") ||
@@ -72,7 +93,11 @@ func run() int {
 	}
 	defer errors.Close()
 	session := "SkyTune-" + filepath.Base(directory)
-	command := exec.Command(binary, "--process_name", process, "--output_stdout", "--no_console_stats",
+	targetOption, targetValue := "--process_name", process
+	if *processID > 0 {
+		targetOption, targetValue = "--process_id", flag.Lookup("process-id").Value.String()
+	}
+	command := exec.Command(binary, targetOption, targetValue, "--output_stdout", "--no_console_stats",
 		"--v1_metrics", "--no_track_input", "--no_track_gpu", "--no_track_display",
 		"--delay", "8", "--timed", flag.Lookup("seconds").Value.String(), "--terminate_after_timed", "--session_name", session)
 	command.Stdout, command.Stderr = output, errors
