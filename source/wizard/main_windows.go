@@ -32,7 +32,6 @@ const (
 	idDesktop   = 106
 	idAgreement = 107
 	idClose     = 108
-	idSkipNR    = 109
 
 	pageComplete = 1
 
@@ -136,7 +135,6 @@ type completion struct {
 }
 
 type setupWindow struct {
-	nrCancel                            context.CancelFunc
 	scrolledTerms                       bool
 	readHint                            uintptr
 	heading, locationInfo               uintptr
@@ -317,14 +315,6 @@ func wndProc(hwnd uintptr, id uint32, wParam, lParam uintptr) uintptr {
 			current.percent = int(wParam)
 
 			phase := "Installing SkyTune and PresentMon"
-			switch lParam {
-			case 1:
-				phase = "Downloading NR components · 1.13 GB package"
-			case 2:
-				phase = "Unpacking verified NR components"
-			case 3:
-				phase = "Checking component integrity"
-			}
 			text := fmt.Sprintf("%d%% · %s", current.percent, phase)
 			progress := utf16(text)
 			user32.NewProc("SetWindowTextW").Call(current.progressLabel, uintptr(unsafe.Pointer(progress)))
@@ -412,12 +402,11 @@ func (w *setupWindow) render() {
 	if w.busy {
 		w.label("Setting up SkyTune for this Windows account.", 136, 36)
 		w.progressLabel = w.control("STATIC", "Installing SkyTune and PresentMon…", 0, 28, 212, 564, 42, 0, 0, w.small)
-		w.button("Skip NR download", idSkipNR, 28, 272, 180)
 		return
 	}
 	if w.page == pageComplete {
 		w.percent = 100
-		w.label("SkyTune and PresentMon are installed. Check NR status in the app.", 136, 30)
+		w.label("SkyTune and PresentMon are installed and ready for your games.", 136, 30)
 		detail := "Manage your installation in Windows Settings → Apps → Installed apps."
 		if w.result.shortcut != "" {
 			detail = w.result.shortcut
@@ -428,7 +417,7 @@ func (w *setupWindow) render() {
 		user32.NewProc("SetFocus").Call(w.next)
 		return
 	}
-	w.label("Game benchmarks, NVIDIA profiles and MSFS graphics tools. Includes PresentMon; optional NR components download separately (1.13 GB).", 134, 44)
+	w.label("Game benchmarks, NVIDIA profiles and MSFS graphics tools. Intel PresentMon is included. No extra renderer downloads are required.", 134, 44)
 	w.locationInfo = w.control("STATIC", "", 0, 28, 181, 564, 36, 0, 0, w.small)
 	w.readOnly = w.control("EDIT", strings.ReplaceAll(terms, "\n", "\r\n"), idAgreement, 42, 236, 538, 164,
 		wsTabStop|0x0800|0x0004|0x0040|0x00200000, 0, w.normal)
@@ -471,12 +460,6 @@ func (w *setupWindow) alert(text string) {
 }
 
 func (w *setupWindow) command(id int) {
-	if w.busy && id == idSkipNR && w.nrCancel != nil {
-		w.nrCancel()
-		control, _, _ := user32.NewProc("GetDlgItem").Call(w.hwnd, idSkipNR)
-		user32.NewProc("EnableWindow").Call(control, 0)
-		return
-	}
 	if w.busy || w.hwnd == 0 {
 		return
 	}
@@ -587,8 +570,6 @@ func (w *setupWindow) advance() {
 	_, existing := installstate.Read(folder)
 	w.updating = existing == nil
 	shortcut, desktop, hwnd := w.createShortcut, w.desktopShortcut, w.hwnd
-	nrContext, nrCancel := context.WithCancel(context.Background())
-	w.nrCancel = nrCancel
 	go func() {
 		var shortcutWarning string
 		register := func(target string, manifest installstate.Manifest) error {
@@ -602,27 +583,8 @@ func (w *setupWindow) advance() {
 			}
 			return nil
 		}
-		defer nrCancel()
-		nrWarning := ""
-		result, err := install(packageZIP, folder, func(percent int) { post.Call(hwnd, wmProgress, uintptr(percent/5), 0) }, register)
-		if err == nil {
-			if nrErr := prepareNR(nrContext, result.executable, func(p componentProgress) {
-				percent, phase := 20+p.Percent*60/100, uintptr(1)
-				if p.Phase == "extract" {
-					percent, phase = 80+p.Percent*15/100, 2
-				}
-				if p.Phase == "verify" {
-					percent, phase = 95+p.Percent*4/100, 3
-				}
-				post.Call(hwnd, wmProgress, uintptr(percent), phase)
-			}); nrErr != nil {
-				nrWarning = "NR components could not be prepared. Open DLSS 5 in SkyTune for manual installation steps. "
-				if nrContext.Err() != nil {
-					nrWarning = "NR download skipped. SkyTune and PresentMon are ready. Open DLSS 5 for installation steps. "
-				}
-			}
-		}
-		result.shortcut = nrWarning + shortcutWarning
+		result, err := install(packageZIP, folder, func(percent int) { post.Call(hwnd, wmProgress, uintptr(percent), 0) }, register)
+		result.shortcut = shortcutWarning
 		w.done <- completion{result, err}
 		post.Call(hwnd, wmComplete, 0, 0)
 	}()

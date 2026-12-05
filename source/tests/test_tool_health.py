@@ -51,22 +51,13 @@ class ToolHealthTests(unittest.TestCase):
         self.assertEqual(row["status"], "Recorder verified")
         self.assertIn("permission is checked", row["note"])
 
-    def test_optional_nr_is_not_a_failure_and_amd_is_not_nvidia_ready(self):
-        self.engine.hardware["gpu"] = "AMD Radeon"
-        with patch.object(self.engine.dlss5, "components_ready", return_value=False):
-            self.assertEqual(self.item("nr")["state"], "neutral")
-        row = self.item("nvidia")
-        self.assertIn("not detected", row["status"])
-        self.assertEqual(row["page"], "optimiser")
-
-    def test_partial_nr_setup_is_actionable_and_never_claims_active_output(self):
-        for result, expected in [({"linked": False, "components_ready": True}, "Finish renderer setup"),
-                                 ({"linked": True, "loader_found": False, "runtime_found": True}, "Finish renderer setup"),
-                                 ({"linked": True, "loader_found": True, "runtime_found": True}, "Files found · output unverified")]:
-            with self.subTest(result=result), patch.object(self.engine, "dlss5_scan", return_value=result):
-                row = self.item("nr", str(self.cfg))
-                self.assertEqual(row["status"], expected)
-                self.assertEqual(row["page"], "dlss5")
+    def test_generic_tools_without_experimental_renderer(self):
+        self.engine.hardware['gpu'] = 'AMD Radeon'
+        rows = self.engine.tool_health()['items']
+        self.assertEqual({row['id'] for row in rows}, {'recorder', 'nvidia'})
+        self.assertEqual(self.item('nvidia')['page'], 'games')
+        self.assertFalse(hasattr(self.engine, 'dlss5_scan'))
+        self.assertFalse(hasattr(self.engine, 'prepare_nr_components'))
 
     def test_missing_simulator_still_allows_global_tool_checks(self):
         row = self.item("recorder", str(self.root / "gone/UserCfg.opt"))

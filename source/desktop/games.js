@@ -58,7 +58,7 @@ async function renderGameDetail(reset = false) {
   if (!game) return;
   el('game-name').textContent = game.name; el('game-edit-name').value = game.name;
   el('game-favourite').checked = game.favourite; el('game-notes').value = game.notes;
-  el('game-source').textContent = game.steam_id ? 'STEAM / GAME PROFILE' : 'WINDOWS / GAME PROFILE';
+  el('game-source').textContent = (game.store || (game.steam_id ? 'Steam' : 'Windows')).toUpperCase() + ' / GAME PROFILE';
   el('game-exe').textContent = game.exe;
   el('game-availability').textContent = game.available ? 'Ready · ' + game.process : 'This executable is missing. Add the game from its new location; saved tests are still available here.';
   if (reset) {
@@ -78,17 +78,17 @@ async function addGame(steamId = '') {
   message('Game added. Choose a repeatable scene and record your first baseline.');
 }
 
-async function findSteamGames() {
+async function findInstalledGames() {
   const result = await api.discoverGames();
   el('steam-discovery').hidden = false;
   el('steam-results').replaceChildren(...result.items.map(row => {
     const article = gameNode('article', '', 'steam-game');
-    const copy = gameNode('div', ''); copy.append(gameNode('strong', row.name), gameNode('small', row.folder, 'game-path'));
+    const copy = gameNode('div', ''); copy.append(gameNode('small', row.store || 'Steam', 'eyebrow'), gameNode('strong', row.name), gameNode('small', row.folder, 'game-path'));
     const linked = gameDesk.items.some(game => game.steam_id === row.id);
     const button = gameNode('button', linked ? 'Linked · choose another EXE' : 'Choose game EXE', 'button compact'); button.dataset.task = '';
     button.onclick = () => perform(() => addGame(row.id)); article.append(copy, button); return article;
   }));
-  if (!result.items.length) el('steam-results').append(gameNode('p', 'No installed Steam manifests were found. Use Add a game to choose an executable from any launcher.', 'empty'));
+  if (!result.items.length) el('steam-results').append(gameNode('p', 'No supported installed-game metadata was found. Use Add a game for any launcher, including newer Epic formats.', 'empty'));
 }
 
 async function loadGameTests() {
@@ -101,6 +101,10 @@ async function loadGameTests() {
     el(id).value = gameDesk.tests.some(row => row.id === previous[index]) ? previous[index] : fallback;
   }
   el('game-comparison').hidden = true;
+  const latest = gameDesk.tests[0];
+  el('game-insights-panel').hidden = !latest;
+  el('game-insights-source').textContent = latest ? latest.name + ' · ' + new Date(latest.created).toLocaleString() : '';
+  el('game-insights').replaceChildren(...(latest?.insights || []).map(note => gameNode('li', note)));
 }
 
 function gameMetrics(container, metrics) {
@@ -209,7 +213,7 @@ async function reviewGameDriver(restore = false) {
 
 el('games-nav').onclick = () => navigate('games');
 el('games-add').onclick = () => perform(() => addGame());
-el('games-steam').onclick = () => perform(findSteamGames, 'Reading installed Steam manifests…');
+el('games-steam').onclick = () => perform(findInstalledGames, 'Reading Steam, Epic and GOG installations…');
 el('games-steam-close').onclick = () => {el('steam-discovery').hidden = true;};
 el('game-search').oninput = el('game-favourites').onchange = () => {renderGameList(); refreshControls();};
 el('game-edit-form').onsubmit = event => {event.preventDefault(); perform(async () => {
@@ -240,7 +244,7 @@ el('game-driver-apply').onclick = () => perform(async () => {
 });
 
 const gamesHome = gameNode('section', '', 'panel home-games');
-gamesHome.append(gameNode('span', 'BEYOND THE FLIGHT DECK', 'eyebrow'), gameNode('h2', 'Bring your other games along.'),
+gamesHome.append(gameNode('span', 'WINDOWS GAMES', 'eyebrow'), gameNode('h2', 'Your games, one performance desk.'),
   gameNode('p', 'A library for Windows games, repeatable performance tests and supported NVIDIA application profiles.'));
 const gamesHomeButton = gameNode('button', 'Open Game Library →', 'button primary'); gamesHomeButton.onclick = () => navigate('games'); gamesHomeButton.dataset.task = '';
 gamesHome.append(gamesHomeButton); el('home').querySelector('.home-hero').after(gamesHome);

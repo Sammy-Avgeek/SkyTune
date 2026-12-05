@@ -22,7 +22,6 @@ let backupReview;
 let updateReview;
 let communityReview;
 let nvidiaReview;
-let dlss5Review;
 let gameDriverReview;
 let writing = false;
 
@@ -187,40 +186,6 @@ const commands = {
     settingsReview = await request('display_preview', {path: requirePath(file), values, scope});
     return settingsReview;
   },
-  openNrFiles: async () => { const error = await shell.openPath(path.join(app.getPath('userData'), 'components', 'OptiScaler-NR-v0.10.0')); if (error) throw new Error('NR components are unavailable. Follow the manual installation steps on this page.'); },
-  scanDlss5: file => request('dlss5_scan', {path: requirePath(file)}),
-  nrFilesStatus: checksums => request('nr_files_status', {checksums: checksums === true}),
-  nrLooks: file => request('nr_looks', {path: requirePath(file)}),
-  saveNrLook: (file, name, values) => request('nr_save_look', {path: requirePath(file), name, values}, true),
-  removeNrLook: (file, lookId) => confirmWrite('Remove NR look', 'Remove this saved NR look?', 'This removes the named choices from SkyTune. The renderer configuration is kept.',
-    () => request('nr_remove_look', {path: requirePath(file), look_id: lookId}, true)),
-  async reviewNrLook(file, lookId) {
-    dlss5Review = await request('nr_review_look', {path: requirePath(file), look_id: lookId});
-    return dlss5Review;
-  },
-  async attachDlss5(file) {
-    requirePath(file);
-    const {canceled, filePaths} = await dialog.showOpenDialog(window, {
-      title: 'Choose OptiScaler.ini beside the MSFS executable', properties: ['openFile'],
-      filters: [{name: 'Renderer configuration', extensions: ['ini']}],
-    });
-    if (canceled) return {cancelled: true};
-    dlss5Review = null;
-    return request('dlss5_attach', {path: file, ini: filePaths[0]});
-  },
-  async reviewDlss5(file, values, restore = false) {
-    dlss5Review = null;
-    dlss5Review = await request('dlss5_preview', {path: requirePath(file), values, restore});
-    return dlss5Review;
-  },
-  applyDlss5(token) {
-    if (!dlss5Review || dlss5Review.token !== token || !dlss5Review.changes.length) throw new Error('Review the DLSS 5 configuration first.');
-    return confirmWrite('Save DLSS 5 configuration', 'Save these renderer settings?',
-      dlss5Review.changes.map(row => `${row.label}: ${row.before} → ${row.after}`).join('\n') +
-      '\n\nClose MSFS first. A backup is kept in AppData. These settings require a separately installed compatible OptiScaler NR renderer and models. Restart MSFS and check its overlay to verify output.',
-      async () => { const result = await request('dlss5_apply', {token}, true); dlss5Review = null; return result; });
-  },
-  openDlss5Guide: () => shell.openExternal('https://github.com/wilsjo2/OptiScaler-DLSSNR-PreSR-Multipass/blob/v0.10.0/INSTALL-DLSSNR.md'),
   openCreatorChannel(channel) {
     const urls = {
       youtube: 'https://www.youtube.com/@SkyTuneMSFS',

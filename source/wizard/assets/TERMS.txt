@@ -2,9 +2,9 @@ SkyTune Terms of Use · v2.0
 
 Copyright © 2026 Sierra Originals. All rights reserved.
 
-SkyTune is a free utility for Microsoft Flight Simulator 2020 and 2024 on Windows, created by Sierra Originals. YouTube: https://www.youtube.com/@SkyTuneMSFS. Microsoft, Asobo Studio and the creators of third-party tools and presets retain their own rights.
+SkyTune is a free Windows game performance utility with additional graphics tools for Microsoft Flight Simulator 2020 and 2024, created by Sierra Originals. YouTube: https://www.youtube.com/@SkyTuneMSFS. Microsoft, Asobo Studio and the creators of third-party tools and presets retain their own rights.
 
-Review settings and cache changes before confirming them. Close Flight Simulator before applying or restoring settings. Keep a copy of settings or files you need. The simulator may rebuild or download cleared cache data.
+Review settings and cache changes before confirming them. Close the affected game before applying or restoring settings. Keep a copy of settings or files you need. The simulator may rebuild or download cleared cache data.
 
 The built-in AI runs locally. If you choose to ask an external AI provider, SkyTune sends your input and a graphics and hardware summary to that provider. The provider’s own terms and charges may apply.
 

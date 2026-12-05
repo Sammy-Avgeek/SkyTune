@@ -10,9 +10,8 @@ const commands = ['savedDrafts', 'saveDraft', 'resumeDraft', 'discardDraft', 'sc
   'startCapture', 'captureStatus', 'cancelCapture', 'setCaptureShortcut', 'flightDetails', 'exportFlightTest',
   'simulatorLibrary', 'updateSimulator', 'removeSimulator', 'openSimulatorFolder', 'preflight', 'savePreflight',
   'preflightTask', 'finishPreflight', 'finishSetup', 'sessionHistory', 'exportSessionHistory',
-  'openNrFiles', 'scanDlss5', 'attachDlss5', 'reviewDlss5', 'applyDlss5', 'openDlss5Guide', 'openCreatorChannel', 'displayControls', 'reviewDisplay',
+  'openCreatorChannel', 'displayControls', 'reviewDisplay',
   'advancedControls', 'reviewAdvanced', 'aiSettings', 'saveAiSettings', 'removeAiKey', 'appUpdateStatus', 'checkAppUpdates', 'openAppRelease'];
-commands.push('nrFilesStatus', 'nrLooks', 'saveNrLook', 'removeNrLook', 'reviewNrLook');
 commands.push('gameLibrary', 'discoverGames', 'addGame', 'updateGame', 'removeGame', 'launchGame', 'openGameFolder',
   'gameBenchmarks', 'startGameCapture', 'saveGameBenchmark', 'compareGameBenchmarks', 'exportGameComparison',
   'scanGameNvidia', 'reviewGameNvidia', 'applyGameNvidia');

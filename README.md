@@ -1,50 +1,46 @@
 # SkyTune
 
-A Windows game library, repeatable performance tests and NVIDIA application-profile controls, alongside the established graphics and maintenance tools for Microsoft Flight Simulator 2020/2024. Created by **Sierra Originals**, powered by **Trimline Engine**.
+A Windows game library, measured performance tests and NVIDIA game-profile controls, with dedicated graphics and maintenance tools for Microsoft Flight Simulator 2020/2024. Created by **Sierra Originals**, powered by **Trimline Engine**.
 
-[Download SkyTune](https://github.com/Sammy-Avgeek/SkyTune/releases/tag/v3.1.1) · [Flightsim.to](https://flightsim.to/addon/117307/sky-tune) · [YouTube](https://www.youtube.com/channel/UChwInfAzg8ZircKuO2a22nA)
+[Download SkyTune](https://github.com/Sammy-Avgeek/SkyTune/releases/latest) · [Website](https://sammy-avgeek.my.canva.site/skytune) · [Flightsim.to](https://flightsim.to/addon/117307/sky-tune) · [YouTube](https://www.youtube.com/channel/UChwInfAzg8ZircKuO2a22nA)
 
-![SkyTune Game Library, shown with sample entries](screenshots/v3.1-game-library.png)
+![SkyTune Game Library with sample entries](screenshots/v3.2-game-library.png)
 
-The screenshot uses sample library entries. It does not show a measured result from a real game.
+## Install or update
 
-## New in 3.1
+Extract **SkyTune-v3.2.0-Windows-x64.zip** and run **SkyTuneSetup.exe**. Review the terms, choose shortcuts and install. To upgrade, choose your existing SkyTune installation folder. Setup includes the Electron app, Python Trimline backend and Intel PresentMon recorder. No renderer download is required. The Windows installer is unsigned.
 
-- Add a Windows gameplay executable, or find installed Steam titles and link their actual game executable.
-- Keep favourites and settings notes for each game. Launch Steam-linked games through Steam, or use the selected executable for other entries.
-- Record 30, 60 or 90 seconds with Intel PresentMon, save named tests and compare presented FPS, 1% lows and frame intervals.
-- Match the selected executable to its running process and record that process ID, avoiding a different game with the same filename.
-- Read supported NVIDIA application-profile settings, preview changes, confirm a write and review the previous SkyTune values for recovery.
-- Keep game notes, benchmarks and driver recovery files in `%APPDATA%\SkyTune\games`. Removing a library entry keeps the game and benchmark files.
+Your library, settings notes, benchmarks and recovery records stay in AppData. SkyTune appears in Windows Settings → Apps → Installed apps.
 
-## Install
+## Your games
 
-Extract **SkyTune-v3.1.1-Windows-x64.zip** and run **SkyTuneSetup.exe**. Review the installer terms, choose your installation folder and shortcuts, then install. Install over your existing SkyTune folder to upgrade. The Electron app, Python Trimline backend and Intel PresentMon recorder are included. The Windows installer is unsigned. User data stays in AppData. Uninstall through Windows Settings → Apps → Installed apps.
+1. Open **Game Library**. It is the opening screen and works without MSFS.
+2. Select **Find installed games** to read installed Steam library manifests, standard Epic `.item` metadata and GOG registry entries. Choose the actual gameplay EXE for each title.
+3. For other launchers or unsupported discovery formats, use **Add a game** and choose the gameplay EXE manually. Keep using the normal launcher where the game requires it.
+4. Record a 30, 60 or 90 second baseline. Save the scene and settings used, change one option in the game and repeat the same scene.
+5. Compare presented FPS, 1% lows and frame intervals. Latest-test insights explain the sample without inventing bottlenecks or predicted gains.
+6. On supported NVIDIA systems, read the game's application profile, preview changes and confirm them while the game is closed. Recovery records are kept.
+
+Steam-linked entries launch through Steam. Other entries launch the chosen executable; games that need launcher authentication should be opened from their usual launcher. Discovery never executes install scripts or manifest launch commands. Adding the same EXE again keeps the existing notes and tests; linking it to Steam updates its launcher association.
 
 ## Compatibility
 
-Any selectable Windows gameplay EXE can be added. Recording depends on Windows permissions, PresentMon and the game's rendering path; some protected games cannot supply usable frame data. Measurements describe application presents, not final displayed or generated FPS. Run the same scene under equivalent conditions and repeat tests before drawing conclusions.
+Any selectable Windows gameplay EXE can be added. Recording depends on Windows recording permissions, PresentMon and the rendering path. Protected games and some launchers may hide their gameplay EXE or suppress usable frame events. Do not change WindowsApps permissions. New or unknown launcher metadata can be handled through manual EXE selection.
 
-NVIDIA controls require a supported NVIDIA driver and an existing application profile. The preview shows how many executable entries share the profile. Global driver settings are not edited. Close the selected game before saving driver changes.
+Measurements describe application presents, not final displayed or generated FPS. Repeat comparable scenes and warm up shader caches before drawing conclusions. No universal FPS improvement is promised.
 
-Native graphics editing, PC/VR profiles, drafts, AI advice, cache cleanup, Community isolation and NR linking remain **MSFS-specific**. Adding another game does not make its proprietary settings format editable or deploy DLSS/NR into it.
+NVIDIA controls require a supported NVIDIA driver and an existing application profile. The preview shows how many executable entries share the profile. Global driver settings are not edited. AMD and Intel systems can still use the game library, notes and supported recordings.
 
-## MSFS and experimental NR
+Native graphics editing, PC/VR presets and drafts, automatic MSFS advice, cache cleanup and Community isolation remain **MSFS-specific**. Other games use their own graphics menu plus the supported driver controls. SkyTune does not guess proprietary configuration formats.
 
-MSFS tools retain preview, backups and verified Undo, independent PC/VR settings, saved profiles and PresentMon flight tests. Clear caches only after reviewing the proposed cleanup; deleted caches rebuild and cannot be restored by graphics Undo.
+## Removed in 3.2
 
-Optional NR uses a separately deployed compatible OptiScaler NR renderer. Setup can prepare the pinned package in AppData; deployment beside the simulator is a separate step explained in the app. NVIDIA/FP8 models need a separately obtained compatible proprietary runtime. Independent INT8/NVFP4 models use the package files on supported hardware. File checks and saved controls do not prove live rendering. NR is experimental; no FPS improvement is guaranteed. OptiShade's Fusion Engine, live effects editor and glass-cockpit fix are not bundled.
+The DLSS 5 / experimental neural-rendering feature and its installer downloads have been removed. SkyTune no longer links, installs or writes an OptiScaler NR configuration. Existing user backups, AppData and renderer files previously deployed into games are preserved. Remove an existing external renderer using that renderer's own uninstaller or recovery guidance.
 
-## Development and validation
+## Development
 
-Electron interface, Python backend, Go setup. Build with `source/build_desktop.ps1`, the locked Forge dependencies and the verified Electron archive.
+Electron interface, Python backend and Go setup. Build with `source/build_desktop.ps1`, the locked Forge dependencies and a checksum-verified Electron archive. Intel PresentMon is distributed with its licence.
 
-```powershell
-python source/tests/run_release_checks.py
-python source/tests/prepare_installer_test_payload.py
-go -C source/wizard test ./...
-```
+Focused automated checks cover disposable games, saved frame-data fixtures and mocked driver/recorder operations. Live gameplay across every title has not been validated.
 
-The focused Python suite ran 158 tests: 156 passed and two skipped. Go tests passed. Development and packaged Electron workflows passed using disposable game/simulator fixtures, including search, favourites, notes, benchmark comparison, process selection and preserved UserCfg bytes. Actual gameplay and driver behaviour across every game have not been validated. Historical legacy tests remain for reference; the entire historical suite is not claimed green.
-
-AI-assisted source, reviewed through inspection and automated checks. Copyright © 2026 Sierra Originals. Third-party components retain their own licences and notices.
+Copyright © 2026 Sierra Originals. All rights reserved. Third-party components retain their own licences.
