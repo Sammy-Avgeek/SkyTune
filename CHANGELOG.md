@@ -1,4 +1,17 @@
-# Changelog – SkyTune for MSFS 2020/2024
+# Changelog — SkyTune
+
+## v3.2.0 — 2026-12-05
+
+- Made Game Library the opening screen. Games and benchmarks work without an MSFS installation or UserCfg.opt file.
+- Kept Steam discovery across library folders and launching through Steam. Linking an existing manual entry to Steam now preserves its notes, favourites and tests.
+- Added standard Epic Games manifest discovery and installed GOG registry discovery, with explicit gameplay EXE selection.
+- Kept manual EXE selection for other Windows launchers and unsupported discovery formats.
+- Added measured performance insights to each game's latest saved test, without guessing a CPU/GPU bottleneck or promising a frame-rate gain.
+- Kept per-game PresentMon recording, comparisons, settings notes and supported NVIDIA application-profile controls.
+- Removed the DLSS 5 / experimental NR page, renderer configuration writes, linking, model controls and component downloader from the app and setup.
+- Removed the separate 1.13 GB renderer download from installation. The bundled PresentMon recorder remains included.
+- Kept established MSFS graphics, PC/VR profiles, drafts, cleaner and backup tools in their own navigation group.
+- Preserved existing user data and externally installed renderer files; removing the feature does not uninstall mods from games.
 
 ## v3.1.1 — 2026-12-04
 

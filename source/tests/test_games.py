@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch, Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from trimline_games import GameLibrary, process_name, vdf, game_process_id
+from trimline_games import GameLibrary, process_name, vdf, game_process_id, epic_installs, performance_insights
 from trimline_engine import TrimlineEngine
 from trimline_presentmon import PresentMon, frame_summary
 from trimline_nvidia import DriverSession
@@ -65,6 +65,48 @@ class GamesTests(unittest.TestCase):
         exe = folder / 'Game.exe'; exe.write_bytes(b'MZfixture')
         linked = self.engine.game_add(str(exe), steam_id='123')
         self.assertEqual(linked['name'], 'Steam Racer'); self.assertEqual(linked['steam_id'], '123')
+
+    def test_epic_and_gog_discovery_and_executable_scope(self):
+        manifests = self.root / 'EpicManifests'; manifests.mkdir()
+        folder = self.root / 'EpicRacer'; folder.mkdir()
+        exe = folder / 'Racer.exe'; exe.write_bytes(b'MZfixture')
+        base = {'AppName': 'Racer_123', 'DisplayName': 'Epic Racer', 'InstallLocation': str(folder)}
+        (manifests / 'valid.item').write_text(json.dumps(base))
+        (manifests / 'incomplete.item').write_text(json.dumps({**base, 'AppName':'other', 'bIsIncompleteInstall':True}))
+        (manifests / 'invalid.item').write_text(json.dumps({**base, 'AppName':'bad?command=run'}))
+        (manifests / 'broken.item').write_text('{broken')
+        epic = epic_installs([manifests])
+        self.assertEqual([row['id'] for row in epic], ['epic:Racer_123'])
+        gog = {'id':'gog:123', 'name':'GOG Racer', 'folder':str(self.root), 'store':'GOG'}
+        invalid = {'id':'epic:bad/command', 'name':'Bad', 'folder':str(folder), 'store':'Epic Games'}
+        result = self.engine.games.discover([], epic + [gog, invalid])['items']
+        self.assertEqual({row['store'] for row in result}, {'Epic Games', 'GOG'})
+        with self.assertRaises(ValueError): self.engine.game_add(str(self.exe), steam_id='epic:Racer_123')
+        linked = self.engine.game_add(str(exe), steam_id='epic:Racer_123')
+        self.assertEqual(linked['store'], 'Epic Games')
+        self.assertEqual(linked['name'], 'Epic Racer')
+        self.assertEqual(exe.read_bytes(), b'MZfixture')
+
+    def test_link_existing_manual_game_to_steam_keeps_notes_and_history(self):
+        self.sample(); self.engine.game_benchmark_save(self.game['id'], 'sample', 'Baseline', 'Track', 'High')
+        self.engine.game_update(self.game['id'], 'My custom name', 'Keep these settings', True)
+        self.engine.games.discovered = {'123': {'id':'123', 'name':'Steam racer', 'folder':str(self.root), 'store':'Steam'}}
+        linked = self.engine.game_add(str(self.exe), steam_id='123')
+        self.assertEqual(linked['steam_id'], '123'); self.assertEqual(linked['store'], 'Steam')
+        self.assertEqual(linked['notes'], 'Keep these settings'); self.assertTrue(linked['favourite'])
+        self.assertEqual(linked['name'], 'My custom name')
+        self.assertEqual(len(self.engine.game_benchmarks(linked['id'])['items']), 1)
+        self.assertEqual(len(self.engine.game_library()['items']), 1)
+
+    def test_game_insights_describe_evidence_without_guessing_bottleneck(self):
+        rows = performance_insights({'present_fps':50, 'low_1_fps':20, 'p99_ms':50})
+        self.assertIn('Frame delivery varies', rows[0])
+        self.assertIn('cannot identify a CPU or GPU limit', rows[-1])
+        self.sample(); self.engine.game_benchmark_save(self.game['id'], 'sample', 'Baseline', 'Track', 'High')
+        result = self.engine.game_benchmarks(self.game['id'])['items'][0]
+        self.assertEqual(len(result['insights']), 3)
+        raw = self.engine.games.root / self.game['id'] / 'benchmarks.json'
+        self.assertNotIn('insights', json.loads(raw.read_text())[0])
 
     def test_malformed_library_is_never_overwritten(self):
         self.engine.games.file.write_text('{broken')

@@ -22,15 +22,12 @@ from trimline_trials import GuidedTests, settings_snapshot
 from trimline_presentmon import PresentMon
 from trimline_library import SimulatorLibrary, FlightPreparation, CHECKS, setting_readout
 from trimline_journal import SessionJournal
-from trimline_dlss5 import Dlss5Controls
-from trimline_components import prepare as prepare_nr_components
-from trimline_components import status as nr_component_status
 from trimline_display import MANUAL_PATHS, VR_ALIASES, describe as describe_display, plan as plan_display, hags_enabled
 from trimline_advanced import describe as describe_advanced, plan as plan_advanced
 import trimline_ai_settings
 from trimline_app_updates import AppUpdates
 from trimline_drafts import SettingsDrafts, draft_key, clean_values
-from trimline_games import GameLibrary, clean_text as game_text, running as game_running, game_process_id
+from trimline_games import GameLibrary, clean_text as game_text, running as game_running, game_process_id, performance_insights
 from trimline_nvidia import DriverSession
 
 
@@ -74,7 +71,6 @@ class TrimlineEngine:
         self.trials = GuidedTests()
         self.presentmon = PresentMon()
         self.library = SimulatorLibrary()
-        self.dlss5 = Dlss5Controls()
         self.games = GameLibrary()
         self.game_driver = NvidiaControls(session=lambda exe: DriverSession(None, executable=exe))
         self.game_driver_id = None
@@ -88,7 +84,7 @@ class TrimlineEngine:
     def game_steam_folder(self, steam_id):
         row = self.games.discovered.get(steam_id)
         if not row:
-            raise ValueError('Scan Steam again before choosing the game executable.')
+            raise ValueError('Scan installed games again before choosing the game executable.')
         return row
 
     def game_add(self, exe, name='', steam_id=''):
@@ -106,7 +102,8 @@ class TrimlineEngine:
                 'steam_id': game.get('steam_id', '')}
 
     def game_benchmarks(self, item_id):
-        return self.games.benchmarks(item_id)
+        return {'items': [{**row, 'insights': performance_insights(row['metrics'])}
+                          for row in self.games.benchmarks(item_id)['items']]}
 
     def game_capture_start(self, item_id, seconds, settings='', elevated=False):
         game = self.games.get(item_id)
@@ -166,53 +163,6 @@ class TrimlineEngine:
             raise ValueError('Close the selected game before saving driver settings.' if status else
                              'Windows could not verify that the game is closed. Try again.')
         return self.game_driver.apply(token)
-
-    def dlss5_scan(self, path):
-        return self.dlss5.scan(path, self.inspect(path)["edition"])
-
-    def nr_files_status(self, checksums=False):
-        if type(checksums) is not bool:
-            raise ValueError("Choose a component check from the NR page.")
-        return nr_component_status(checksums)
-
-    def prepare_nr_components(self, report_progress=False):
-        if type(report_progress) is not bool:
-            raise ValueError("Invalid component progress request.")
-        last = None
-        def progress(phase, completed, total):
-            nonlocal last
-            percent = min(100, max(0, completed * 100 // max(total, 1)))
-            if (phase, percent) != last:
-                print(json.dumps({"component_progress": {"phase": phase, "percent": percent}}), flush=True)
-                last = (phase, percent)
-        return prepare_nr_components(progress) if report_progress else prepare_nr_components()
-
-    def dlss5_attach(self, path, ini):
-        return self.dlss5.attach(path, self.inspect(path)["edition"], ini)
-
-    def nr_looks(self, path):
-        self.inspect(path)
-        return {"items": self.dlss5.looks(path)}
-
-    def nr_save_look(self, path, name, values):
-        return self.dlss5.save_look(path, self.inspect(path)["edition"], name, values)
-
-    def nr_remove_look(self, path, look_id):
-        self.inspect(path)
-        return self.dlss5.remove_look(path, look_id)
-
-    def nr_review_look(self, path, look_id):
-        return self.dlss5.review_look(path, self.inspect(path)["edition"], look_id)
-
-    def dlss5_preview(self, path, values=None, restore=False):
-        return self.dlss5.preview(path, self.inspect(path)["edition"], values, restore)
-
-    def dlss5_apply(self, token):
-        self.require_sim_closed()
-        result = self.dlss5.apply(token)
-        self.workspace.record(None, "DLSS 5 configuration restored" if result["restored"] else "DLSS 5 configuration saved",
-                              "Experimental OptiScaler NR · restart MSFS and verify the result in its overlay")
-        return result
 
     @staticmethod
     def require_sim_closed():
@@ -366,32 +316,16 @@ class TrimlineEngine:
                 "activity": self.workspace.history(path)[:12], "running": running, "guided": guided}
 
     def tool_health(self, path=None):
-        """Read-only readiness checks; file presence never proves live rendering."""
+        """Read-only recorder and driver availability checks."""
         recorder = self.presentmon.installation_health()
-        rows = [{"id": "recorder", "title": "Performance recorder", **recorder, "page": "flights", "action": "Open Flight Tests"}]
+        rows = [{"id": "recorder", "title": "Performance recorder", **recorder, "page": "games", "action": "Open game benchmarks"}]
         hardware = self.check_hardware()
         nvidia = "nvidia" in str(hardware.get("gpu", "")).casefold()
         rows.append({"id": "nvidia", "title": "NVIDIA driver controls", "state": "neutral",
                      "status": "NVIDIA GPU detected" if nvidia else "NVIDIA GPU not detected",
-                     "note": "Read the simulator profile in NVIDIA Control to check which settings your driver exposes." if nvidia else
-                     "Driver profile controls need an NVIDIA GPU. Native MSFS graphics controls remain available in the Optimiser.",
-                     "page": "nvidia" if nvidia else "optimiser", "action": "Read driver profile" if nvidia else "Open Optimiser"})
-        nr = {"components_ready": self.dlss5.components_ready(), "linked": False}
-        if path:
-            try:
-                nr = self.dlss5_scan(path)
-            except (ValueError, OSError):
-                pass
-        prepared = nr.get("components_ready", False)
-        linked = nr.get("linked", False)
-        complete = linked and nr.get("loader_found") and (nr.get("model_files_found") if nr.get("independent_model") else nr.get("runtime_found"))
-        rows.append({"id": "nr", "title": "Experimental neural rendering", "state": "attention" if (prepared or linked) and not complete else "neutral",
-                     "status": "Files found · output unverified" if complete else "Finish renderer setup" if prepared or linked else "Optional · not configured",
-                     "note": ("Renderer configuration, loader and NR runtime files were found. Verify support and output in the simulator." if complete else
-                              "A renderer configuration is linked, but its loader or selected model dependency is missing. Review the checks on the NR page." if linked else
-                              "NR package files are present in AppData. Link a compatible renderer configuration to finish setup." if prepared else
-                              "Use the setup guide if you want NR. Graphics tuning and recording work without this optional component."),
-                     "page": "dlss5", "action": "Review NR setup"})
+                     "note": "Choose a game in Game Library and read its NVIDIA profile to check supported controls." if nvidia else
+                     "Driver profile controls need an NVIDIA GPU. Game benchmarks work with other GPU vendors too.",
+                     "page": "games", "action": "Open Game Library"})
         return {"items": rows}
 
     def support_report(self, path=None):
@@ -1077,12 +1011,12 @@ def serve():
              "profiles", "profile_save", "profile_import", "profile_export", "profile_preview", "profile_delete",
              "flight_tests", "flight_save", "flight_compare", "flight_preview", "flight_delete",
              "cache_scan", "cache_suggest", "clear", "update_scan", "update_apply", "community_preview", "community_restore",
-             "nvidia_scan", "nvidia_preview", "nvidia_apply", "preferences", "save_preferences", "dashboard", "tool_health", "nr_files_status", "nr_looks", "nr_save_look", "nr_remove_look", "nr_review_look", "support_report", "select_settings",
+             "nvidia_scan", "nvidia_preview", "nvidia_apply", "preferences", "save_preferences", "dashboard", "tool_health", "support_report", "select_settings",
              "flight_report", "trial_status", "trial_start", "trial_finish", "trial_end",
              "capture_start", "capture_status", "capture_cancel", "flight_details", "flight_single_report",
              "simulator_library", "library_add", "library_update", "library_remove", "simulator_folder",
              "preflight", "preflight_save", "preflight_task", "preflight_finish", "finish_setup", "session_history", "session_report",
-             "dlss5_scan", "dlss5_attach", "dlss5_preview", "dlss5_apply", "prepare_nr_components", "display_controls", "display_preview",
+             "display_controls", "display_preview",
              "advanced_controls", "advanced_preview", "ai_settings", "ai_settings_save", "ai_key_remove", "app_update_status", "app_update_check",
              "drafts", "draft_save", "draft_resume", "draft_clear",
              "game_library", "game_discover", "game_steam_folder", "game_add", "game_update", "game_remove", "game_target",

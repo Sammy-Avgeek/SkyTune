@@ -12,7 +12,6 @@ const navigationIcons = {
   advisor: ['M4 4h16v12h-9l-5 4v-4H4z','M8 8h8M8 12h5'],
   cleaner: ['m14 3 2 5 5 2-5 2-2 5-2-5-5-2 5-2z','M5 15v6M2 18h6'],
   updates: ['M20 8a8 8 0 0 0-14-3L3 8','M3 3v5h5','M4 16a8 8 0 0 0 14 3l3-3','M16 16h5v5'],
-  dlss5: ['M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z','m17 13 1.2 2.8L21 17l-2.8 1.2L17 21l-1.2-2.8L13 17l2.8-1.2z'],
   nvidia: ['M6 6h12v12H6zM9 9h6v6H9z','M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4'],
   backups: ['M3 11a9 9 0 1 1 3 8','M3 4v7h7','M12 7v5l3 2'],
   settings: ['M4 6h16M4 12h16M4 18h16','M8 3v6M16 9v6M10 15v6'],
@@ -43,11 +42,10 @@ let advancedControls = null;
 const advancedDrafts = new Map();
 const displayDrafts = new Map();
 let aiProviderSettings = null;
-let dlss5State = null;
-let dlss5Review = null;
 let preparationTasks = {};
 let welcomeStep = 0;
 let welcomeOffered = false;
+let openingDesk = true;
 let journalRows = [];
 let journalRequest = 0;
 const graphData = new WeakMap();
@@ -212,12 +210,6 @@ function refreshControls() {
   el('trial-open-after').disabled ||= !state.trial?.can_finish;
   el('trial-save-after').disabled ||= !state.trial?.can_finish || !el('trial-confirm').checked;
   el('export-comparison').disabled ||= !el('flight-first').value || !el('flight-second').value || el('flight-first').value === el('flight-second').value;
-  for (const id of ['dlss5-refresh', 'dlss5-attach']) el(id).disabled ||= !state.selected;
-  el('dlss5-preview').disabled ||= !dlss5State?.linked;
-  el('dlss5-restore').disabled ||= !dlss5State?.can_restore;
-  el('dlss5-save').disabled ||= !dlss5Review?.changes.length;
-  for (const id of ['nr-quick-int8','nr-quick-off','nr-reset-choices']) el(id).disabled ||= !dlss5State?.linked;
-  el('nr-save-look').disabled ||= !dlss5State?.linked || !Array.from(el('dlss5-controls').querySelectorAll('select')).some(field => field.value !== 'keep');
   const recording = capture?.state === 'recording';
   el('library-add').disabled ||= recording;
   for (const button of document.querySelectorAll('[data-simulator-action]')) button.disabled ||= recording || button.dataset.unavailable === 'true';
@@ -311,7 +303,6 @@ function selectInstall(file) {
   state.trial = null;
   preflightPath = '';
   preparation = null;
-  dlss5State = dlss5Review = null;
   preparationTasks = {};
   el('personal-check').value = '';
   el('tuning-scenario').value = '';
@@ -359,12 +350,13 @@ async function scan() {
     if (radio) radio.checked = true;
   }
   el('settings-version').textContent = `SkyTune ${info.version} · Created by Sierra Originals · Electron desktop · Trimline Engine`;
+  if (openingDesk) {openingDesk = false; showPage('games');}
   await refreshPageData();
-  message(state.selected ? '' : 'Browse for UserCfg.opt, or launch Flight Simulator once and quit normally.');
-  if (!welcomeOffered && info.setup && !info.setup.completed && !info.setup.returning) { welcomeOffered = true; openWelcome(); }
+  message(state.page === 'games' || state.selected ? '' : 'Browse for UserCfg.opt, or launch Flight Simulator once and quit normally.');
+  if (state.page !== 'games' && !welcomeOffered && info.setup && !info.setup.completed && !info.setup.returning) { welcomeOffered = true; openWelcome(); }
   if (!info.hardware) {
     showHardware(await api.hardware(false));
-    message(state.selected ? '' : 'Browse for UserCfg.opt, or launch Flight Simulator once and quit normally.');
+    message(state.page === 'games' || state.selected ? '' : 'Browse for UserCfg.opt, or launch Flight Simulator once and quit normally.');
   }
 }
 
@@ -931,7 +923,7 @@ function fillFlightPreparation() {
 const HELP_GUIDES = [
   {id:'recording', label:'Recording is blocked', title:'Get a usable performance sample',
     summary:'A verified recorder can still need Windows permission. SkyTune only requests it when you start a recording.',
-    steps:['Load into a flight and open Flight Tests. Start a normal recording first.',
+    steps:['Add your gameplay EXE in Game Library, load a repeatable scene and start a normal recording. MSFS-specific recording is also available in Flight Tests.',
       'If Windows denies the capture, use “Record with Windows permission” and approve the Windows prompt yourself.',
       'If you cannot approve the prompt, add a DevMode sample instead. Keep the FPS reading and MainThread / GPU times together.'],
     actions:[['Open recorder','flights','capture-title'],['Add DevMode sample','flights','flight-capture-title']]},
@@ -942,10 +934,10 @@ const HELP_GUIDES = [
       'Repeat the same flight with the same FPS measure and compare the saved samples. Recently cleared shader caches need time to rebuild.'],
     actions:[['Record a baseline','flights','capture-title'],['Open AI Advisor','advisor']]},
   {id:'blur', label:'Blur or cockpit ghosting', title:'Review image clarity one setting at a time',
-    summary:'Native anti-aliasing, render scale and experimental NR affect the image in different ways.',
+    summary:'Native anti-aliasing, render scale and sharpening affect image clarity in different ways.',
     steps:['Read the saved PC or VR display settings. Check anti-aliasing and render scale before making a change.',
       'Save a graphics profile, then preview your selected display changes. Close MSFS before applying them.',
-      'If you use an external renderer, compare with its optional effects disabled in that renderer. SkyTune cannot confirm live NR output or install an in-sim glass cockpit fix.'],
+      'If you use an external renderer, compare with its optional effects disabled in that renderer. Use the renderer’s own documentation for troubleshooting.'],
     actions:[['Review display settings','optimiser','display-controls-title'],['Save a graphics profile','profiles']]},
   {id:'update', label:'Problems after an update', title:'Test the simulator with a clear recovery path',
     summary:'Keep your add-ons and choose cache resets deliberately. Rebuilding caches can briefly increase stutter.',
@@ -957,8 +949,8 @@ const HELP_GUIDES = [
     summary:'Start with the change you made most recently. A graphics backup does not restore driver settings or renderer files.',
     steps:['Close MSFS. Use Undo last graphics apply on Home if it is available.',
       'Otherwise open Backup History, compare the saved values and confirm the backup you want to restore.',
-      'For a SkyTune NVIDIA or NR change, use the restore control on that feature’s page. It checks whether the saved recovery still matches the current file or profile.'],
-    actions:[['Review graphics backups','backups'],['Open NVIDIA Control','nvidia'],['Review NR recovery','dlss5']]},
+      'For a SkyTune NVIDIA change, use the restore control on its page. It checks whether the saved recovery still matches the current driver profile.'],
+    actions:[['Review graphics backups','backups'],['Open NVIDIA Control','nvidia']]},
 ];
 
 function openHelpDestination(page, target) {
@@ -1006,7 +998,7 @@ async function showTools() {
 function showPage(page) {
   state.page = page;
   message('');
-  for (const name of ['home', 'games', 'library', 'preflight', 'optimiser', 'profiles', 'flights', 'journal', 'advisor', 'cleaner', 'updates', 'dlss5', 'nvidia', 'backups', 'advanced', 'settings', 'tools']) {
+  for (const name of ['home', 'games', 'library', 'preflight', 'optimiser', 'profiles', 'flights', 'journal', 'advisor', 'cleaner', 'updates', 'nvidia', 'backups', 'advanced', 'settings', 'tools']) {
     el(name).hidden = page !== name;
     el(`${name}-nav`).classList.toggle('current', page === name);
     if (page === name) el(`${name}-nav`).setAttribute('aria-current', 'page');
@@ -1025,7 +1017,6 @@ async function refreshPageData() {
   if (state.page === 'settings') renderAppUpdate(await api.appUpdateStatus());
   if (state.page === 'advanced') await showAdvancedControls();
   if (state.page === 'optimiser') await showDisplayControls();
-  if (state.page === 'dlss5') await showDlss5();
   if (state.page === 'journal') await showJournal();
   if (state.page === 'library') await showLibrary();
   if (state.page === 'preflight') await showPreflight();
@@ -1690,8 +1681,8 @@ el('open-data').onclick = () => perform(() => api.openDataFolder());
 el('creator-youtube').onclick = () => perform(() => api.openCreatorChannel('youtube'));
 
 const QUICK_JUMP_ITEMS = [
-  { title: 'Game Library', desc: 'Windows games, Steam discovery, benchmarks and per-game NVIDIA controls', run: () => navigate('games') },
-  { title: 'Tools & Help', desc: 'Verify PresentMon, check NR setup and troubleshoot common problems', run: () => navigate('tools') },
+  { title: 'Game Library', desc: 'Windows games, Steam / Epic / GOG discovery, benchmarks and NVIDIA controls', run: () => navigate('games') },
+  { title: 'Tools & Help', desc: 'Verify PresentMon and troubleshoot recording or driver controls', run: () => navigate('tools') },
   { title: 'Saved graphics drafts', desc: 'Continue PC or VR choices saved for later', run: () => perform(openSavedDrafts) },
   { title: 'Check for app updates', desc: 'Compare with the published SkyTune release', run: () => {showPage('settings');perform(async () => {await showPreferences();await checkAppUpdate();});} },
   { title: 'Home', desc: 'Flight deck overview & simulator checks', run: () => navigate('home') },
@@ -1704,7 +1695,6 @@ const QUICK_JUMP_ITEMS = [
   { title: 'AI Advisor', desc: 'Diagnose stutters, blur & pop-in', run: () => navigate('advisor') },
   { title: 'AI Cleaner', desc: 'Inspect & clear shader/sim caches', run: () => navigate('cleaner') },
   { title: 'Update Cleaner', desc: 'Community folder isolation & update prep', run: () => navigate('updates') },
-  { title: 'DLSS 5', desc: 'Experimental OptiScaler NR renderer controls', run: () => navigate('dlss5') },
   { title: 'NVIDIA Control', desc: 'Driver frame caps & texture filtering', run: () => navigate('nvidia') },
   { title: 'Backup History', desc: 'Compare & restore saved UserCfg backups', run: () => navigate('backups') },
   { title: 'Advanced Tuning', desc: 'Per-setting sliders & extended LODs', run: () => navigate('advanced') },
@@ -1865,8 +1855,6 @@ api.onEngineState?.(info => {
     invalidateCaches();
     invalidateBackup();
     state.updates = state.nvidia = state.driverReview = null;
-    dlss5State = dlss5Review = null;
-    el('dlss5-review').hidden = el('dlss5-options').hidden = true;
     state.undo = '';
     el('isolate-community').checked = false;
     el('update-caches').replaceChildren();
@@ -2037,98 +2025,6 @@ el('journal-refresh').onclick = () => perform(showJournal);
 el('journal-export').onclick = () => perform(async () => {
   const result = await api.exportSessionHistory(journalPath(), journalFilters());
   if (!result.cancelled) message('Journal exported. The report includes matching flight notes; review it before sharing.');
-});
-async function showDlss5() {
-  dlss5State = dlss5Review = null;
-  el('dlss5-review').hidden = el('dlss5-options').hidden = true;
-  el('dlss5-file').textContent = '';
-  el('dlss5-controls').replaceChildren();
-  el('nr-readiness').replaceChildren();
-  el('nr-look-panel').hidden = true;
-  el('dlss5-status').textContent = 'Choose a simulator to link its renderer.';
-  if (!state.selected) return;
-  dlss5State = await api.scanDlss5(state.selected);
-  el('nr-component-status').textContent = dlss5State.components_ready ? 'NR package and bundled models are installed in SkyTune AppData. Follow the steps below to connect the simulator.' : 'NR components are not available. Use the manual steps below and the upstream download guide.';
-  el('dlss5-status').textContent = dlss5State.linked ? dlss5State.message : dlss5State.message + ' Install or locate OptiScaler NR, then link its configuration.';
-  el('nr-readiness').replaceChildren(...(dlss5State.checks || []).map(check => {
-    const row = document.createElement('div'); row.className = 'nr-check ' + check.state;
-    const title = document.createElement('strong'); title.textContent = check.title;
-    const detail = document.createElement('p'); detail.textContent = check.detail;
-    row.append(title, detail); return row;
-  }));
-  if (!dlss5State.linked) return;
-  el('dlss5-file').textContent = dlss5State.file;
-  el('dlss5-options').hidden = false;
-  el('nr-look-panel').hidden = false;
-  for (const control of dlss5State.controls) {
-    const label = document.createElement('label');
-    const title = document.createElement('strong'); title.textContent = control.label;
-    const current = document.createElement('small'); current.textContent = 'Current: ' + control.current;
-    const select = document.createElement('select'); select.dataset.key = control.key; select.dataset.task = '';
-    for (const choice of control.choices) select.add(new Option(choice.label, choice.id));
-    select.onchange = () => { dlss5Review = null; el('dlss5-review').hidden = true; refreshControls(); };
-    label.append(title, current, select); el('dlss5-controls').append(label);
-  }
-  await showNrLooks();
-}
-async function showNrLooks() {
-  const {items} = await api.nrLooks(state.selected);
-  el('nr-looks-empty').hidden = !!items.length;
-  el('nr-look-list').replaceChildren(...items.map(item => savedCard(item,
-    `${Object.keys(item.values).length} chosen controls · Saved on this PC`, 'The preview uses this simulator’s current renderer file.', [
-      ['Review look', async () => {dlss5Review = await api.reviewNrLook(state.selected, item.id); renderDlss5Review();}],
-      ['Remove', async () => {const result = await api.removeNrLook(state.selected, item.id); if (!result.cancelled) await showNrLooks();}],
-    ])));
-}
-function nrChosenControls() {
-  return Object.fromEntries(Array.from(el('dlss5-controls').querySelectorAll('select')).filter(field => field.value !== 'keep').map(field => [field.dataset.key, field.value]));
-}
-function renderDlss5Review() {
-  fillTable('dlss5-changes', dlss5Review.changes);
-  el('dlss5-review').hidden = false;
-  if (!dlss5Review.changes.length) message('Those choices match the renderer configuration.');
-  el('dlss5-review').scrollIntoView({block:'nearest'});
-}
-async function reviewDlss5(restore = false) {
-  dlss5Review = null;
-  const values = Object.fromEntries(Array.from(el('dlss5-controls').querySelectorAll('select'), field => [field.dataset.key, field.value]));
-  dlss5Review = await api.reviewDlss5(state.selected, values, restore);
-  renderDlss5Review();
-}
-el('nr-verify-files').onclick = () => perform(async () => {
-  el('nr-verify-result').textContent = 'Reading prepared NR files and checking SHA-256…';
-  const result = await api.nrFilesStatus(true);
-  el('nr-verify-result').textContent = result.message;
-  message(result.message, !result.ready);
-}, 'Verifying prepared NR files…');
-function stageNrChoices(values) {
-  dlss5Review = null; el('dlss5-review').hidden = true;
-  for (const select of el('dlss5-controls').querySelectorAll('select')) select.value = values[select.dataset.key] || 'keep';
-  refreshControls(); el('dlss5-controls').scrollIntoView({block:'start'});
-  message('Choices staged. Review them before saving the renderer configuration.');
-}
-el('nr-quick-int8').onclick = () => stageNrChoices({Enabled:'true', Preset:'25', Passes:'1', WorkingScale:'0.65'});
-el('nr-quick-off').onclick = () => stageNrChoices({Enabled:'false'});
-el('nr-reset-choices').onclick = () => stageNrChoices({});
-el('nr-look-form').onsubmit = event => {event.preventDefault(); perform(async () => {
-  await api.saveNrLook(state.selected, el('nr-look-name').value, nrChosenControls());
-  el('nr-look-name').value = ''; await showNrLooks(); message('NR look saved in AppData. Your renderer file was kept.');
-});};
-el('nr-open-files').onclick = () => perform(() => api.openNrFiles());
-el('dlss5-nav').onclick = () => navigate('dlss5');
-el('dlss5-refresh').onclick = () => perform(showDlss5);
-el('dlss5-guide').onclick = () => perform(() => api.openDlss5Guide());
-el('dlss5-attach').onclick = () => perform(async () => {
-  const result = await api.attachDlss5(state.selected);
-  if (!result.cancelled) { await showDlss5(); message('Renderer linked. Review its settings, then verify output in MSFS.'); }
-});
-el('dlss5-preview').onclick = () => perform(() => reviewDlss5());
-el('dlss5-restore').onclick = () => perform(() => reviewDlss5(true));
-el('dlss5-save').onclick = () => perform(async () => {
-  const result = await api.applyDlss5(dlss5Review.token);
-  if (result.cancelled) return;
-  await showDlss5();
-  message(result.restored ? 'Previous renderer configuration restored.' : 'Renderer configuration saved. Restart MSFS and verify neural rendering in its overlay.');
 });
 function advancedScopeKey(scope = el('advanced-mode').value) {
   return JSON.stringify([state.selected,scope]);
@@ -2451,4 +2347,4 @@ for (const button of document.querySelectorAll('[data-cleanup-example]')) button
   resetCacheSuggestion(); refreshControls(); el('suggest').focus();
 };
 
-perform(scan, 'Finding Flight Simulator installations…');
+perform(scan, 'Opening your game library…');

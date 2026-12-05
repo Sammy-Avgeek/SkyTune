@@ -1,6 +1,6 @@
 """Windows game library and measured benchmarks, stored only in SkyTune AppData.
 
-Games are selected explicitly. Discovery reads Steam manifests; it never executes
+Games are selected explicitly. Discovery reads launcher metadata; it never executes
 install scripts, follows launch commands or edits another game's configuration.
 """
 from datetime import datetime, timezone
@@ -165,6 +165,75 @@ def steam_roots():
     return list(dict.fromkeys(roots))
 
 
+def epic_installs(directories=None):
+    """Read standard Epic .item metadata; newer/unknown formats use manual EXE selection."""
+    if directories is None:
+        base = os.environ.get('ProgramData')
+        directories = [Path(base) / 'Epic/EpicGamesLauncher/Data/Manifests'] if base else []
+    found = []
+    for directory in directories:
+        for file in sorted(Path(directory).glob('*.item'))[:1000]:
+            try:
+                data = read_store(file, {}, 262144)
+                if not isinstance(data, dict) or data.get('bIsIncompleteInstall') is True:
+                    continue
+                appid = data['AppName']
+                if not isinstance(appid, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,180}', appid):
+                    continue
+                # This is metadata only. LaunchExecutable/LaunchCommand are never executed.
+                found.append({'id': 'epic:' + appid, 'name': data['DisplayName'],
+                              'folder': data['InstallLocation'], 'store': 'Epic Games'})
+            except (OSError, ValueError, KeyError, TypeError, RecursionError):
+                continue
+    return found
+
+
+def gog_installs():
+    """Read GOG's installed-game registry keys, without invoking a launcher or uninstaller."""
+    if os.name != 'nt':
+        return []
+    import winreg
+    found = []
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        for view in (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
+            try:
+                with winreg.OpenKey(hive, r'SOFTWARE\GOG.com\Games', 0, winreg.KEY_READ | view) as games:
+                    for index in range(min(winreg.QueryInfoKey(games)[0], 1000)):
+                        try:
+                            appid = winreg.EnumKey(games, index)
+                            if not re.fullmatch(r'[0-9]{1,30}', appid):
+                                continue
+                            with winreg.OpenKey(games, appid) as game:
+                                try:
+                                    if winreg.QueryValueEx(game, 'dependsOn')[0]:
+                                        continue
+                                except OSError:
+                                    pass
+                                found.append({'id': 'gog:' + appid, 'name': winreg.QueryValueEx(game, 'gameName')[0],
+                                              'folder': winreg.QueryValueEx(game, 'path')[0], 'store': 'GOG'})
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+    return found
+
+
+def performance_insights(metrics):
+    """Describe a measured sample without guessing CPU/GPU bottlenecks or promised gains."""
+    fps, low, tail = metrics['present_fps'], metrics['low_1_fps'], metrics['p99_ms']
+    notes = []
+    if low < fps * 0.65:
+        notes.append('Frame delivery varies: the 1% low is well below the average. Repeat a warmed-up scene, then compare one change at a time.')
+    else:
+        notes.append('The average and 1% low are relatively close in this sample. Repeat the scene to check whether that consistency holds.')
+    if fps < 60:
+        notes.append('For a higher frame rate, compare the in-game graphics preset or render scale first. Use the next test to see whether the change helps.')
+    else:
+        notes.append('For steadier motion, compare a sensible in-game frame cap with your uncapped baseline. Measure the effect on 1% lows too.')
+    notes.append(f'The slowest 1% of presented intervals start near {tail:g} ms. This sample alone cannot identify a CPU or GPU limit.')
+    return notes
+
+
 class GameLibrary:
     def __init__(self):
         self.root = Path(sim.skytune_data_dir()) / 'games'
@@ -200,18 +269,23 @@ class GameLibrary:
     def add(self, exe, name='', steam_id=''):
         file = executable_path(exe)
         if steam_id and steam_id not in self.discovered:
-            raise ValueError('Scan Steam again before adding this game.')
+            raise ValueError('Scan installed games again before adding this game.')
         if steam_id:
             folder = Path(self.discovered[steam_id]['folder']).resolve()
             if not Path(file).is_relative_to(folder):
-                raise ValueError('Choose the executable inside the selected Steam game folder.')
+                raise ValueError('Choose the executable inside the selected game installation folder.')
         name = clean_text(name or (self.discovered.get(steam_id) or {}).get('name') or Path(file).stem, 80, 'game name', True)
         items = self._items()
         identifier = game_id(file)
-        if not any(row['id'] == identifier for row in items):
+        existing = next((row for row in items if row['id'] == identifier), None)
+        if existing is not None and steam_id:
+            existing.update(steam_id=steam_id, store=self.discovered[steam_id].get('store', 'Steam'))
+            self._save(items)
+        elif existing is None:
             if len(items) >= 500:
                 raise ValueError('The library holds up to 500 games. Remove an entry before adding another.')
-            items.append({'id': identifier, 'name': name, 'exe': file, 'favourite': False, 'notes': '', 'steam_id': steam_id})
+            items.append({'id': identifier, 'name': name, 'exe': file, 'favourite': False, 'notes': '', 'steam_id': steam_id,
+                          'store': (self.discovered.get(steam_id) or {}).get('store', 'Windows')})
             self._save(items)
         return self.get(identifier)
 
@@ -233,7 +307,7 @@ class GameLibrary:
         self._save([row for row in self._items() if row['id'] != item_id])
         return {'removed': True}
 
-    def discover(self, roots=None):
+    def discover(self, roots=None, extra=None):
         libraries = set()
         for root in steam_roots() if roots is None else roots:
             root = Path(root)
@@ -264,9 +338,24 @@ class GameLibrary:
                     folder = (library / 'steamapps' / 'common' / install).resolve()
                     if not folder.is_dir() or not folder.is_relative_to((library / 'steamapps' / 'common').resolve()):
                         continue
-                    found[appid] = {'id': appid, 'name': clean_text(data['name'], 80, 'game name', True), 'folder': str(folder)}
+                    found[appid] = {'id': appid, 'name': clean_text(data['name'], 80, 'game name', True), 'folder': str(folder), 'store': 'Steam'}
                 except (OSError, ValueError, TypeError, KeyError):
                     continue
+        additions = epic_installs() + gog_installs() if extra is None and roots is None else (extra or [])
+        for row in additions[:2000]:
+            try:
+                if not isinstance(row, dict) or row.get('store') not in ('Epic Games', 'GOG'):
+                    continue
+                identifier = row['id']
+                if not isinstance(identifier, str) or not re.fullmatch(r'(?:epic:[A-Za-z0-9_.-]{1,180}|gog:[0-9]{1,30})', identifier):
+                    continue
+                folder = Path(row['folder'])
+                if not folder.is_absolute() or not folder.is_dir():
+                    continue
+                found[identifier] = {'id': identifier, 'name': clean_text(row['name'], 80, 'game name', True),
+                                     'folder': str(folder.resolve()), 'store': row['store']}
+            except (ValueError, OSError, TypeError, KeyError):
+                continue
         self.discovered = found
         return {'items': sorted(found.values(), key=lambda row: row['name'].casefold())}
 
