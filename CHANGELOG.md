@@ -1,5 +1,16 @@
 # Changelog — SkyTune
 
+## v3.3.0 — 2026-12-11
+
+- Added Performance Bottleneck Finder to Game Library, with a Find bottleneck shortcut for the selected game.
+- Enabled CPU busy, GPU busy and CPU wait measurements in both ordinary PresentMon recordings and the bounded Windows permission helper.
+- Added explainable likely CPU / GPU, mixed-load, cap / V-Sync and inconclusive results based on paired frame timings, with explicit data-coverage requirements.
+- Added a target presented-FPS frame budget, a separate p99 frame-time spike check, and practical next tests for each assessment.
+- Added text-report export containing the selected test, conditions, timings, user-reported cap context, next steps and measurement limits.
+- Preserved older interval-only recordings and MSFS tests. Missing timing data prompts a fresh capture instead of a guessed bottleneck.
+- Kept analysis local and read-only. Changing the selected recording or analysis choices hides stale results.
+- Added regression coverage for classification thresholds, invalid and missing data, process isolation, persistence, report privacy and the Electron interface.
+
 ## v3.2.0 — 2026-12-05
 
 - Made Game Library the opening screen. Games and benchmarks work without an MSFS installation or UserCfg.opt file.

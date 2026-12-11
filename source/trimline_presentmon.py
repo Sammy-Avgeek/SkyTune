@@ -13,6 +13,7 @@ from uuid import uuid4
 import msfs_tweaker as sim
 from trimline_capture_access import ElevatedRecorder
 from trimline_games import process_name
+from trimline_bottleneck import summarize_timings
 
 VERSION = "2.6.0"
 SHA256 = "b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af"
@@ -50,10 +51,17 @@ def frame_summary(file, process, seconds, process_id=None):
             except (TypeError, ValueError):
                 continue
             if math.isfinite(frame_ms) and 0 < frame_ms <= 60_000:
-                chains.setdefault((row["ProcessID"], row["SwapChainAddress"]), []).append(frame_ms)
+                timings = []
+                for key in ('MsCPUBusy', 'MsGPUBusy', 'MsCPUWait'):
+                    try:
+                        timings.append(float(row.get(key, '')))
+                    except (TypeError, ValueError):
+                        timings.append(None)
+                chains.setdefault((row["ProcessID"], row["SwapChainAddress"]), []).append((frame_ms, *timings))
     if len({pid for pid, _ in chains}) > 1:
         raise ValueError("More than one copy of this game was captured. Close the extra copy and record again.")
-    frames = max(chains.values(), key=len, default=[])
+    primary = max(chains.values(), key=len, default=[])
+    frames = [row[0] for row in primary]
     span = sum(frames) / 1000
     if len(frames) < 100 or not seconds * .8 <= span <= seconds + 2:
         raise ValueError("The capture was incomplete. Stay in the same active scene until the timer finishes.")
@@ -67,13 +75,17 @@ def frame_summary(file, process, seconds, process_id=None):
         buckets[index].append(frame)
     timeline = [[round(statistics.mean(bucket), 2), round(max(bucket), 2)] if bucket else None
                 for bucket in buckets]
-    return {"present_fps": round(len(frames) / span, 2),
+    result = {"present_fps": round(len(frames) / span, 2),
             "low_1_fps": round(1000 / statistics.mean(slow), 2),
             "p99_ms": round(ordered[math.ceil(len(ordered) * .99) - 1], 2),
             "frames": len(frames), "duration": seconds,
             "slow_frames": sum(frame > 50 for frame in frames),
             "over_33": sum(frame > 33.3 for frame in frames),
             "peak_ms": round(max(frames), 2), "span_seconds": round(span, 3), "timeline": timeline}
+    timing = summarize_timings(primary, seconds)
+    if timing:
+        result['timing'] = timing
+    return result
 
 
 class PresentMon:
@@ -123,7 +135,7 @@ class PresentMon:
         session = "SkyTune-" + token
         target = ["--process_id", str(process_id)] if process_id else ["--process_name", process]
         args = [str(self.binary), *target, "--output_stdout", "--no_console_stats",
-                "--v1_metrics", "--no_track_input", "--no_track_gpu", "--no_track_display",
+                "--no_track_input",
                 "--delay", str(DELAY), "--timed", str(seconds), "--terminate_after_timed",
                 "--session_name", session]
         try:

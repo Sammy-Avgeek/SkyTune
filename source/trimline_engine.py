@@ -29,6 +29,7 @@ from trimline_app_updates import AppUpdates
 from trimline_drafts import SettingsDrafts, draft_key, clean_values
 from trimline_games import GameLibrary, clean_text as game_text, running as game_running, game_process_id, performance_insights
 from trimline_nvidia import DriverSession
+from trimline_bottleneck import analyze as analyze_bottleneck, report as bottleneck_report
 
 
 DISPLAY_PREFERENCES = {"Video/AntiAliasing", "Video/FrameGeneration", "Video/DLSSG", "Video/NBFramesToGenerate",
@@ -113,6 +114,13 @@ class TrimlineEngine:
                              'Windows could not verify that the selected game is running. Try again.')
         summary = game_text(settings, 1000, 'settings summary')
         return self.presentmon.start_process(game['process'], 'game:' + item_id, {'summary': summary}, seconds, elevated, process_id=pid)
+
+    def game_bottleneck(self, item_id, run_id, target_fps=60, limiter='unknown'):
+        run = next((row for row in self.games.benchmarks(item_id)['items'] if row['id'] == run_id), None)
+        if run is None:
+            raise ValueError('Choose a saved performance test from this game.')
+        analysis = analyze_bottleneck(run['metrics'], target_fps, limiter)
+        return {**analysis, 'text': bottleneck_report(run, analysis), 'run_id': run_id}
 
     def game_benchmark_save(self, item_id, token, name, scene='', settings=''):
         self.games.get(item_id)
@@ -1020,7 +1028,7 @@ def serve():
              "advanced_controls", "advanced_preview", "ai_settings", "ai_settings_save", "ai_key_remove", "app_update_status", "app_update_check",
              "drafts", "draft_save", "draft_resume", "draft_clear",
              "game_library", "game_discover", "game_steam_folder", "game_add", "game_update", "game_remove", "game_target",
-             "game_benchmarks", "game_capture_start", "game_benchmark_save", "game_compare", "game_report",
+             "game_benchmarks", "game_capture_start", "game_benchmark_save", "game_compare", "game_report", "game_bottleneck",
              "game_nvidia_scan", "game_nvidia_preview", "game_nvidia_apply")
     commands = {name: getattr(engine, name) for name in names}
     for line in sys.stdin:

@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import msfs_tweaker as sim
 from trimline_tuning import sample_readout
+from trimline_bottleneck import clean_timings
 
 
 READOUT_METRICS = (("fps", "FPS", ""), ("main_ms", "Main-thread time", " ms"), ("gpu_ms", "GPU time", " ms"))
@@ -39,6 +40,9 @@ def readout_values(data):
     if (type(data.get("frames")) is int and data["frames"] >= 100 and data.get("duration") in (30, 60, 90)
             and all(type(data.get(key)) in (int, float) and 0 < data[key] <= 60_000 for key, _, _ in CAPTURE_METRICS)):
         result.update({key: data[key] for key in ("frames", "duration", *(key for key, _, _ in CAPTURE_METRICS))})
+        timing = clean_timings(data.get('timing'), data['frames'])
+        if timing:
+            result['timing'] = timing
         timeline = data.get("timeline")
         counts_valid = all(type(data.get(key)) is int and 0 <= data[key] <= data["frames"]
                            for key in ("slow_frames", "over_33"))

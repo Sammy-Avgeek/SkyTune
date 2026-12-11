@@ -1097,3 +1097,26 @@ summary { cursor: pointer; }
 
 .game-insights {padding-left:22px; color:var(--muted); line-height:1.8;}
 .game-insights li+li {margin-top:10px;}
+
+.bottleneck-panel {border-color:#3a686a;scroll-margin-top:100px;}
+.bottleneck-inputs {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(110px,.6fr) minmax(0,1.2fr);gap:16px;margin:22px 0;}
+.bottleneck-inputs label {display:grid;gap:8px;font-size:13px;color:var(--muted);min-width:0;}
+.bottleneck-inputs input,.bottleneck-inputs select {width:100%;min-width:0;}
+.bottleneck-result {margin-top:24px;padding-top:24px;border-top:1px solid var(--line);}
+.bottleneck-result h3 {font-size:26px;letter-spacing:-.02em;line-height:1.3;margin:9px 0 12px;}
+.bottleneck-result p,.bottleneck-result li {font-size:13px;color:var(--muted);line-height:1.8;}
+.bottleneck-result[data-state=gpu] h3,.bottleneck-result[data-state=cpu] h3 {color:var(--accent);}
+.bottleneck-result[data-state=limited] h3,.bottleneck-result[data-state=check_cap] h3 {color:var(--amber);}
+.bottleneck-meters {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:24px 0 12px;}
+.bottleneck-meter {display:flex;flex-direction:column;gap:9px;padding:16px 12px;border:1px solid var(--line);border-radius:8px;background:var(--input);min-width:0;}
+.bottleneck-meter span,.bottleneck-meter small {color:var(--muted);font-size:12px;line-height:1.4;}
+.bottleneck-meter strong {font-size:clamp(14px,1.6vw,23px);font-weight:600;overflow-wrap:anywhere;}
+.bottleneck-meter meter {width:100%;height:6px;accent-color:var(--accent);margin-top:auto;}
+.bottleneck-next {border-left:2px solid var(--action);padding:16px 18px;background:#112c34;margin:22px 0;border-radius:0 8px 8px 0;}
+.bottleneck-next h4 {font-size:15px;margin:0 0 12px;}
+.bottleneck-next ol {margin:0;padding-left:20px;}
+.bottleneck-next li+li {margin-top:12px;}
+.bottleneck-method summary {cursor:pointer;color:var(--text);font-size:13px;}
+.bottleneck-method ul {padding-left:20px;}
+@media(max-width:1100px){.bottleneck-inputs{grid-template-columns:1fr 1fr}.bottleneck-inputs label:first-child{grid-column:1/-1}.bottleneck-meters{grid-template-columns:1fr 1fr}}
+@media(max-width:650px){.bottleneck-inputs{grid-template-columns:1fr}.bottleneck-result h3{font-size:23px}}

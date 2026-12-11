@@ -142,6 +142,14 @@ const commands = {
     if (error) throw new Error('Windows could not open the game folder.');
   },
   gameBenchmarks: id => request('game_benchmarks', {item_id: requireGame(id)}),
+  findGameBottleneck: (id, run, target, limiter) => request('game_bottleneck', {item_id: requireGame(id), run_id: run, target_fps: target, limiter}),
+  async exportGameBottleneck(id, run, target, limiter) {
+    const report = await request('game_bottleneck', {item_id: requireGame(id), run_id: run, target_fps: target, limiter});
+    const result = await dialog.showSaveDialog(window, {title: 'Export bottleneck report', defaultPath: 'SkyTune-bottleneck-report.txt',
+      filters: [{name: 'Text report', extensions: ['txt']}]});
+    if (result.canceled) return {cancelled: true};
+    await writeFile(result.filePath, report.text, {encoding: 'utf8'}); return {saved: true};
+  },
   startGameCapture(id, seconds, settings, elevated = false) {
     const params = {item_id: requireGame(id), seconds, settings, elevated};
     if (elevated) return confirmWrite('Request recording permission', 'Allow this timed recording to request Windows administrator permission?',
