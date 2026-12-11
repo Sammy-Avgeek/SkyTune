@@ -1,6 +1,6 @@
 # SkyTune — Compatibility and data
 
-Release version: 3.2.0
+Build version: 3.3.0
 
 ## Windows games
 
@@ -11,6 +11,12 @@ Steam-linked games launch through Steam. Other entries launch the selected EXE w
 PresentMon verifies its bundled binary before recording and targets the selected executable's verified running process ID. A different game with the same EXE filename is not substituted. Recording still depends on the game's rendering path and Windows permissions. Application presents are not final displayed or generated FPS.
 
 NVIDIA controls update supported settings in an existing per-application driver profile. Writes require preview, confirmation and a closed game. Recovery records and shared-profile executable counts are retained. No global driver settings are changed.
+
+## Performance Bottleneck Finder
+
+Game Library analyses a selected saved recording locally. PresentMon default metrics provide paired CPU busy, GPU busy and CPU wait times for the verified process and its primary swap chain. Hardware assessment requires at least 100 paired frames and 80% coverage. CPU results additionally require user-reported cap / V-Sync-off context. Scheduling and game-engine waits can affect these estimates. Inconclusive data stays inconclusive; no hardware fault, upgrade recommendation or promised gain is inferred.
+
+A target presented-FPS budget and p99 spike check are independent of the workload verdict. Saved interval-only tests remain readable and comparable but need a new recording for CPU / GPU evidence. Reports are exported through a Save dialog. No settings or driver values are changed by analysis. See docs/PERFORMANCE_BOTTLENECK_FINDER.md in the app source for the thresholds and limitations.
 
 ## MSFS tools
 

@@ -1,6 +1,6 @@
 'use strict';
 
-const gameDesk = {items: [], selected: '', tests: [], driver: null, review: null, capture: null, timer: null};
+const gameDesk = {items: [], selected: '', tests: [], driver: null, review: null, capture: null, timer: null, bottleneck: null};
 const gameNode = (tag, text, className = '') => {
   const node = document.createElement(tag); node.textContent = text; node.className = className; return node;
 };
@@ -24,6 +24,9 @@ function refreshGameControls() {
   el('game-driver-preview').disabled ||= !gameDesk.driver?.available;
   el('game-driver-undo').disabled ||= !gameDesk.driver?.can_restore;
   el('game-driver-apply').disabled ||= !gameDesk.review?.changes.length;
+  el('bottleneck-analyze').disabled ||= !el('bottleneck-test').value;
+  el('bottleneck-export').disabled ||= !gameDesk.bottleneck;
+  el('bottleneck-record').disabled ||= !game?.available || held;
   for (const node of el('game-driver-controls').querySelectorAll('input,select')) node.disabled = state.busy || node.dataset.unsupported === 'true';
 }
 
@@ -105,6 +108,50 @@ async function loadGameTests() {
   el('game-insights-panel').hidden = !latest;
   el('game-insights-source').textContent = latest ? latest.name + ' · ' + new Date(latest.created).toLocaleString() : '';
   el('game-insights').replaceChildren(...(latest?.insights || []).map(note => gameNode('li', note)));
+  el('bottleneck-test').replaceChildren(...gameDesk.tests.map(row => new Option(row.name + ' · ' + new Date(row.created).toLocaleString(), row.id)));
+  el('bottleneck-limiter').value = 'unknown';
+  invalidateBottleneck();
+  if (latest) await findBottleneck();
+}
+
+function invalidateBottleneck() {
+  gameDesk.bottleneck = null;
+  el('bottleneck-result').hidden = true;
+  el('bottleneck-status').textContent = gameDesk.tests.length ? 'Choose the cap / V-Sync settings used during this recording, then analyse.' :
+    'Record and save a baseline above to find what is holding this scene back.';
+  refreshControls();
+}
+
+async function findBottleneck() {
+  const game = gameDesk.selected, run = el('bottleneck-test').value;
+  const target = Number(el('bottleneck-target').value), limiter = el('bottleneck-limiter').value;
+  if (!el('bottleneck-target').checkValidity()) throw new Error('Choose a target between 20 and 360 FPS.');
+  const result = await api.findGameBottleneck(game, run, target, limiter);
+  if (game !== gameDesk.selected || run !== el('bottleneck-test').value || target !== Number(el('bottleneck-target').value) || limiter !== el('bottleneck-limiter').value) return;
+  gameDesk.bottleneck = result;
+  el('bottleneck-result').hidden = false;
+  el('bottleneck-result').dataset.state = result.status;
+  el('bottleneck-verdict').textContent = result.title;
+  el('bottleneck-explanation').textContent = result.explanation;
+  el('bottleneck-status').textContent = result.coverage + '% of recorded frames have paired CPU / GPU timings. Analysis applies to this test only.';
+  const timing = result.timing;
+  const measures = [
+    ['CPU busy', timing?.cpu_busy_ms, 'ms · median'], ['GPU busy', timing?.gpu_busy_ms, 'ms · median'],
+    ['CPU wait', timing?.cpu_wait_ms, 'ms · median'], ['Frame budget', result.budget_ms, `ms · ${target} FPS target`],
+  ];
+  el('bottleneck-meters').replaceChildren(...measures.map(([label, value, suffix]) => {
+    const row = gameNode('div', '', 'bottleneck-meter');
+    row.append(gameNode('span', label), gameNode('strong', value == null ? 'Unavailable' : value.toFixed(2)), gameNode('small', suffix));
+    if (value != null) {
+      const meter = document.createElement('meter'); meter.min = 0; meter.max = Math.max(result.budget_ms * 1.5, value); meter.value = value;
+      meter.setAttribute('aria-label', `${label}: ${value.toFixed(2)} ${suffix}`); row.append(meter);
+    }
+    return row;
+  }));
+  el('bottleneck-budget').textContent = `${result.average_ms.toFixed(2)} ms average present interval · ${result.target_met ? 'Average meets' : 'Average falls short of'} your ${target} presented-FPS target. ${result.pacing}.`;
+  el('bottleneck-steps').replaceChildren(...result.steps.map(note => gameNode('li', note)));
+  el('bottleneck-notes').replaceChildren(...result.notes.map(note => gameNode('li', note)));
+  refreshControls();
 }
 
 function gameMetrics(container, metrics) {
@@ -231,6 +278,18 @@ el('game-record-save').onclick = () => perform(async () => {
   gameDesk.capture = null; await loadGameTests(); el('game-record-status').textContent = 'Test saved. Change one setting, repeat the same scene and record again.';
 });
 el('game-test-name').oninput = refreshControls;
+for (const id of ['bottleneck-test', 'bottleneck-target', 'bottleneck-limiter']) el(id).addEventListener('input', invalidateBottleneck);
+el('bottleneck-analyze').onclick = () => perform(findBottleneck);
+el('bottleneck-export').onclick = () => perform(async () => {
+  const result = await api.exportGameBottleneck(gameDesk.selected, el('bottleneck-test').value, Number(el('bottleneck-target').value), el('bottleneck-limiter').value);
+  if (!result.cancelled) message('Bottleneck report exported.');
+});
+el('bottleneck-record').onclick = () => {
+  el('game-test-name').focus(); el('game-test-name').scrollIntoView({block: 'center', behavior: 'smooth'});
+};
+el('game-find-bottleneck').onclick = () => {
+  el('bottleneck-title').scrollIntoView({block: 'start', behavior: 'smooth'}); el('bottleneck-title').focus({preventScroll: true});
+};
 el('game-before').onchange = el('game-after').onchange = () => {el('game-comparison').hidden = true; refreshControls();};
 el('game-compare').onclick = () => perform(compareGameTests);
 el('game-export').onclick = () => perform(async () => {const result = await api.exportGameComparison(gameDesk.selected, el('game-before').value, el('game-after').value); if (!result.cancelled) message('Game comparison exported.');});

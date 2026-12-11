@@ -98,7 +98,7 @@ func run() int {
 		targetOption, targetValue = "--process_id", flag.Lookup("process-id").Value.String()
 	}
 	command := exec.Command(binary, targetOption, targetValue, "--output_stdout", "--no_console_stats",
-		"--v1_metrics", "--no_track_input", "--no_track_gpu", "--no_track_display",
+		"--no_track_input",
 		"--delay", "8", "--timed", flag.Lookup("seconds").Value.String(), "--terminate_after_timed", "--session_name", session)
 	command.Stdout, command.Stderr = output, errors
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}

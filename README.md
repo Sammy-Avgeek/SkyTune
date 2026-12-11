@@ -4,8 +4,6 @@ A Windows game library, measured performance tests and NVIDIA game-profile contr
 
 [Download SkyTune](https://github.com/Sammy-Avgeek/SkyTune/releases/latest) · [Website](https://sammy-avgeek.my.canva.site/skytune) · [Flightsim.to](https://flightsim.to/addon/117307/sky-tune) · [YouTube](https://www.youtube.com/channel/UChwInfAzg8ZircKuO2a22nA)
 
-![SkyTune Game Library with sample entries](screenshots/v3.2-game-library.png)
-
 ## Install or update
 
 Download **SkyTuneSetup.exe** from the [latest GitHub release](https://github.com/Sammy-Avgeek/SkyTune/releases/latest) and run it directly. If downloading the Windows ZIP from Flightsim.to, extract it first and run **SkyTuneSetup.exe**. Review the terms, choose shortcuts and install. To upgrade, choose your existing SkyTune installation folder. Setup includes the Electron app, Python Trimline backend and Intel PresentMon recorder. No renderer download is required. The Windows installer is unsigned.
@@ -18,16 +16,26 @@ Your library, settings notes, benchmarks and recovery records stay in AppData. S
 2. Select **Find installed games** to read installed Steam library manifests, standard Epic `.item` metadata and GOG registry entries. Choose the actual gameplay EXE for each title.
 3. For other launchers or unsupported discovery formats, use **Add a game** and choose the gameplay EXE manually. Keep using the normal launcher where the game requires it.
 4. Record a 30, 60 or 90 second baseline. Save the scene and settings used, change one option in the game and repeat the same scene.
-5. Compare presented FPS, 1% lows and frame intervals. Latest-test insights explain the sample without inventing bottlenecks or predicted gains.
+5. Open **Find bottleneck** for a saved recording. Review CPU / GPU timings, set a target FPS and report whether a cap or V-Sync was active during that test. SkyTune explains the likely limit and suggests one change to compare next.
 6. On supported NVIDIA systems, read the game's application profile, preview changes and confirm them while the game is closed. Recovery records are kept.
 
 Steam-linked entries launch through Steam. Other entries launch the chosen executable; games that need launcher authentication should be opened from their usual launcher. Discovery never executes install scripts or manifest launch commands. Adding the same EXE again keeps the existing notes and tests; linking it to Steam updates its launcher association.
+
+![Performance Bottleneck Finder using illustrative test data](screenshots/v3.3-bottleneck-finder.png)
+
+Screenshot uses controlled test data. Actual game timings depend on the rendering path and driver.
 
 ## Compatibility
 
 Any selectable Windows gameplay EXE can be added. Recording depends on Windows recording permissions, PresentMon and the rendering path. Protected games and some launchers may hide their gameplay EXE or suppress usable frame events. Do not change WindowsApps permissions. New or unknown launcher metadata can be handled through manual EXE selection.
 
 Measurements describe application presents, not final displayed or generated FPS. Repeat comparable scenes and warm up shader caches before drawing conclusions. No universal FPS improvement is promised.
+
+## Performance Bottleneck Finder (3.3.0)
+
+New recordings collect CPU busy, GPU busy and CPU wait timings with the included PresentMon recorder. The finder distinguishes likely CPU or GPU limits, closely matched load, possible frame caps and inconclusive data. It shows median timings, timing coverage, a target frame-time budget and a separate p99 spike check. Its text report includes the test scene, settings, evidence and next steps.
+
+Older recordings remain available for comparisons. If they lack CPU / GPU timings, the finder asks for a new recording. Analysis is local and does not change game or driver settings. CPU busy is elapsed frame preparation time, not processor utilization; scheduling and engine waits can affect it. Results describe the recorded scene and need confirmation through repeated comparisons. See [the measurement contract](source/docs/PERFORMANCE_BOTTLENECK_FINDER.md).
 
 NVIDIA controls require a supported NVIDIA driver and an existing application profile. The preview shows how many executable entries share the profile. Global driver settings are not edited. AMD and Intel systems can still use the game library, notes and supported recordings.
 
