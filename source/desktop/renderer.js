@@ -353,7 +353,7 @@ async function scan() {
   if (openingDesk) {openingDesk = false; showPage('games');}
   await refreshPageData();
   message(state.page === 'games' || state.selected ? '' : 'Browse for UserCfg.opt, or launch Flight Simulator once and quit normally.');
-  if (state.page !== 'games' && !welcomeOffered && info.setup && !info.setup.completed && !info.setup.returning) { welcomeOffered = true; openWelcome(); }
+  if (typeof maybeOfferTour === 'function') maybeOfferTour(info.setup);
   if (!info.hardware) {
     showHardware(await api.hardware(false));
     message(state.page === 'games' || state.selected ? '' : 'Browse for UserCfg.opt, or launch Flight Simulator once and quit normally.');
@@ -642,7 +642,7 @@ function updateCacheTotal() {
   el('cleanup-impact-list').replaceChildren(...selected.map(item => {
     const li = document.createElement('li');
     const title = document.createElement('strong'); title.textContent = `${item.title}${item.shared ? ' · Shared cache' : ''}`;
-    const detail = document.createElement('span'); detail.textContent = item.impact || item.description;
+    const detail = document.createElement('span'); detail.textContent = `${item.files == null ? '' : item.files.toLocaleString() + ' measured files · '}${item.impact || item.description}`;
     li.append(title,detail); return li;
   }));
   for (const row of el('caches').children) row.hidden = el('cache-selected-only').checked && !row.querySelector('input').checked;
@@ -695,6 +695,16 @@ function renderCacheRows(target, items, changed) {
     size.className = 'size';
     size.textContent = formatSize(item.size);
     row.append(check, label, size);
+    if (item.path) {
+      const details = document.createElement('details'); details.className = 'cache-inventory';
+      const summary = document.createElement('summary'); summary.textContent = `Review location & files${item.shared ? ' · shared across games' : ''}`;
+      const location = document.createElement('p'); location.className = 'game-path'; location.textContent = item.path;
+      const note = document.createElement('p'); note.className = 'flight-note';
+      note.textContent = `${(item.files || 0).toLocaleString()} eligible ${item.files === 1 ? 'file' : 'files'} · ${item.protected || 0} protected entries excluded · ${item.unreadable || 0} unreadable entries. Largest files at scan time:`;
+      const list = document.createElement('ul');
+      for (const entry of item.examples || []) {const li = document.createElement('li'); li.textContent = `${entry.name} — ${formatSize(entry.size)}`; list.append(li);}
+      details.append(summary, location, note, list); row.append(details);
+    }
     return row;
   }));
 }

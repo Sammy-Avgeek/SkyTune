@@ -11,6 +11,7 @@ import platform
 import atexit
 
 import msfs_tweaker as sim
+from trimline_cache_inventory import inventory
 from creator_setups import SETUPS, public_setups
 from trimline_ai import DISK, LOADING, OTHER, SCENERY, STUTTERS, advise_cleanup
 from trimline_flights import FlightTests, LIMIT_LABELS, READOUT_METRICS, compare_readouts, assess_comparison, performance_report
@@ -442,6 +443,9 @@ class TrimlineEngine:
 
     def ai_settings(self):
         return trimline_ai_settings.describe()
+
+    def finish_tour(self):
+        return self.workspace.finish_tour()
 
     def app_update_status(self):
         return AppUpdates().status()
@@ -902,10 +906,11 @@ class TrimlineEngine:
     def cache_scan(self, path):
         edition = self.inspect(path)["edition"] if path else "unknown"
         items = {item["id"]: item for item in sim.resolve_cache_items(sim_version=edition, cfg_path=path) if item["exists"]}
-        sizes = {key: sim.path_size(item["path"]) for key, item in items.items()}
+        inventories = {key: inventory(item["path"]) for key, item in items.items()}
+        sizes = {key: row["size"] for key, row in inventories.items()}
         token = uuid4().hex
         self.cache_review = (token, items, sizes, path)
-        public = [{"id": key, "title": item["title"], "description": item["explain"], "size": sizes[key], "edition": item["edition"],
+        public = [{**inventories[key], "id": key, "title": item["title"], "description": item["explain"], "size": sizes[key], "edition": item["edition"],
                    "shared": item["edition"] == "Windows / GPU" or key == "mesa_cache",
                    "impact": "Downloaded scenery will need to be fetched again. Reduce the rolling-cache size in MSFS if you want a lasting space saving." if key.startswith("rolling_") else
                              "Shared with other games. Shaders rebuild as you play; the first runs can take longer or stutter." if item["edition"] == "Windows / GPU" or key == "mesa_cache" else
@@ -1025,7 +1030,7 @@ def serve():
              "simulator_library", "library_add", "library_update", "library_remove", "simulator_folder",
              "preflight", "preflight_save", "preflight_task", "preflight_finish", "finish_setup", "session_history", "session_report",
              "display_controls", "display_preview",
-             "advanced_controls", "advanced_preview", "ai_settings", "ai_settings_save", "ai_key_remove", "app_update_status", "app_update_check",
+             "advanced_controls", "advanced_preview", "ai_settings", "ai_settings_save", "ai_key_remove", "app_update_status", "app_update_check", "finish_tour",
              "drafts", "draft_save", "draft_resume", "draft_clear",
              "game_library", "game_discover", "game_steam_folder", "game_add", "game_update", "game_remove", "game_target",
              "game_benchmarks", "game_capture_start", "game_benchmark_save", "game_compare", "game_report", "game_bottleneck",

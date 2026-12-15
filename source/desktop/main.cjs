@@ -185,6 +185,8 @@ const commands = {
   saveDraft: (file, kind, scope, values, revision, extended = false) => request('draft_save', {path: requirePath(file), kind, scope, values, revision, extended}, true),
   resumeDraft: (file, kind, scope, revision) => request('draft_resume', {path: requirePath(file), kind, scope, revision}, true),
   discardDraft: (file, kind, scope) => request('draft_clear', {path: requirePath(file), kind, scope}, true),
+  finishTour: () => request('finish_tour', {}, true),
+  openAppGithub: () => shell.openExternal('https://github.com/Sammy-Avgeek/SkyTune/releases/latest'),
   appUpdateStatus: () => request('app_update_status'),
   checkAppUpdates: () => request('app_update_check'),
   openAppRelease: () => shell.openExternal('https://flightsim.to/addon/117307/sky-tune'),

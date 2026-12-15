@@ -7,6 +7,7 @@ import re
 from uuid import uuid4
 
 import msfs_tweaker as sim
+from trimline_cache_inventory import inventory
 
 
 def identity(path):
@@ -68,13 +69,14 @@ class UpdateCleaner:
         elif os.path.lexists(os.path.join(os.path.dirname(community), "Community-old")):
             error = "Community-old already exists. Restore or move it yourself before isolating add-ons again."
         items = sim.update_cleanup_items(sim.resolve_cache_items(sim_version=edition, cfg_path=cfg_path))
-        sizes = {item["id"]: sim.path_size(item["path"]) for item in items}
+        inventories = {item["id"]: inventory(item["path"]) for item in items}
+        sizes = {key: row["size"] for key, row in inventories.items()}
         token = uuid4().hex
         old = os.path.join(os.path.dirname(community), "Community-old") if community else ""
         self.review = {"token": token, "path": cfg_path, "before": config.text(), "edition": edition,
                        "items": {item["id"]: item for item in items}, "sizes": sizes, "community": community,
                        "old": old, "identity": identity(community) if not error else None, "can_isolate": not error}
-        return {"token": token, "items": [{"id": item["id"], "title": item["title"],
+        return {"token": token, "items": [{**inventories[item["id"]], "id": item["id"], "title": item["title"],
                   "description": item["explain"], "size": sizes[item["id"]]} for item in items],
                 "can_isolate": not error, "community": community or "", "rename_to": old,
                 "community_note": error, "isolated": bool(saved), "restore_from": saved["renamed_to"] if saved else ""}

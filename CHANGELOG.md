@@ -1,5 +1,15 @@
 # Changelog — SkyTune
 
+## v3.4.0 — 2026-12-15
+
+- Added a five-step app tour with automatic first-run presentation, skip, keyboard focus and replay from Settings. Completion stays in AppData without changing tuning preferences.
+- Reorganised each Windows game into Overview, Tests & bottleneck, Driver settings, Notes and Recovery tabs. Added latest-test metrics and a clear next action.
+- Added keyboard navigation for game tabs and kept test, notes and driver recovery context with the selected game.
+- Added read-only cache inventories to AI Cleaner and Update Cleaner: location, eligible file count, protected/unreadable entries and up to five largest files. Existing scan-token and confirmation protections remain.
+- Added real waiting progress and elapsed time to manual update checks, historical last-success information, clearer failure reasons, retry and official release/recovery shortcuts.
+- Preserved the SkyTune name, navy/teal palette, wing logo, Sierra Originals credit, PresentMon integration, Bottleneck Finder and dedicated MSFS tools.
+- Updates remain user initiated. This local build does not silently download or install updates.
+
 ## v3.3.0 — 2026-12-11
 
 - Added Performance Bottleneck Finder to Game Library, with a Find bottleneck shortcut for the selected game.
