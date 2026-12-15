@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
 
 import msfs_tweaker as sim
 from trimline_workspace import read_json, write_json
@@ -58,7 +59,13 @@ class AppUpdates:
         return {**result, "installed_version": sim.VERSION, "release_page": RELEASE_PAGE}
 
     def check(self):
+        previous = self.status()
+        last_success = previous.get("last_success")
+        if previous.get("status") in ("current", "available", "ahead") and previous.get("latest_version"):
+            last_success = {"version": previous["latest_version"], "checked_at": previous.get("checked_at", "")}
         result = {"checked_at": datetime.now(timezone.utc).isoformat(), "latest_version": ""}
+        if isinstance(last_success, dict):
+            result["last_success"] = last_success
         try:
             request = Request(RELEASE_API, headers={"Accept": "application/json", "User-Agent": "SkyTune/" + sim.VERSION})
             with urlopen(request, timeout=10) as response:
@@ -67,7 +74,13 @@ class AppUpdates:
                     raise ValueError("The release response was too large.")
                 latest = published_version(json.loads(body.decode("utf-8-sig")))
             result.update(latest_version=latest, **comparison(latest))
+            result["last_success"] = {"version": latest, "checked_at": result["checked_at"]}
+        except HTTPError as error:
+            result.update(status="unavailable", failure="rate_limit" if error.code == 429 else "service",
+                          message="The release service is busy or unavailable. Try again later, or use either official release page.")
+        except (URLError, TimeoutError, ConnectionError):
+            result.update(status="unavailable", failure="connection", message="Couldn’t reach the release service. Check your connection and retry, or open an official release page.")
         except (OSError, ValueError, TypeError, RecursionError):
-            result.update(status="unavailable", message="Couldn’t verify the published release. Check your connection or open the release page, then try again.")
+            result.update(status="unavailable", failure="verification", message="Couldn’t verify the release response. SkyTune has not marked this app as up to date. Retry or review an official release page.")
         write_json(self.file, result)
         return self.status()

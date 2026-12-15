@@ -11,7 +11,7 @@ const commands = ['savedDrafts', 'saveDraft', 'resumeDraft', 'discardDraft', 'sc
   'simulatorLibrary', 'updateSimulator', 'removeSimulator', 'openSimulatorFolder', 'preflight', 'savePreflight',
   'preflightTask', 'finishPreflight', 'finishSetup', 'sessionHistory', 'exportSessionHistory',
   'openCreatorChannel', 'displayControls', 'reviewDisplay',
-  'advancedControls', 'reviewAdvanced', 'aiSettings', 'saveAiSettings', 'removeAiKey', 'appUpdateStatus', 'checkAppUpdates', 'openAppRelease'];
+  'advancedControls', 'reviewAdvanced', 'aiSettings', 'saveAiSettings', 'removeAiKey', 'finishTour', 'openAppGithub', 'appUpdateStatus', 'checkAppUpdates', 'openAppRelease'];
 commands.push('gameLibrary', 'discoverGames', 'addGame', 'updateGame', 'removeGame', 'launchGame', 'openGameFolder',
   'gameBenchmarks', 'startGameCapture', 'saveGameBenchmark', 'compareGameBenchmarks', 'exportGameComparison', 'findGameBottleneck', 'exportGameBottleneck',
   'scanGameNvidia', 'reviewGameNvidia', 'applyGameNvidia');

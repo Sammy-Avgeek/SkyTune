@@ -45,13 +45,20 @@ class Workspace:
     def setup_status(self):
         raw = read_json(self.directory / "welcome.json", {}, 4096)
         return {"completed": isinstance(raw, dict) and raw.get("completed") is True,
+                "tour_completed": isinstance(raw, dict) and raw.get("tour_version") == 1,
                 "returning": any((self.directory / name).exists() for name in
                                  ("desktop.json", "activity.json", "simulators.json", "flight-tests"))}
 
     def finish_setup(self, changes=None):
         if changes is not None:
             self.save_preferences(changes)
-        write_json(self.directory / "welcome.json", {"completed": True, "version": sim.VERSION})
+        tour_completed = self.setup_status()["tour_completed"]
+        write_json(self.directory / "welcome.json", {"completed": True, "version": sim.VERSION,
+                                                   "tour_version": 1 if tour_completed else 0})
+        return self.setup_status()
+
+    def finish_tour(self):
+        write_json(self.directory / "welcome.json", {"completed": True, "tour_version": 1, "version": sim.VERSION})
         return self.setup_status()
 
     def preferences(self):

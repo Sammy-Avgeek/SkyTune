@@ -10,6 +10,10 @@ Download **SkyTuneSetup.exe** from the [latest GitHub release](https://github.co
 
 Your library, settings notes, benchmarks and recovery records stay in AppData. SkyTune appears in Windows Settings → Apps → Installed apps.
 
+## v3.4.0
+
+A five-step app tour, tabbed game workspace, detailed cache previews and clearer update recovery are included. See [experience notes](source/docs/EXPERIENCE_V34.md) for behavior and validation limits.
+
 ## Your games
 
 1. Open **Game Library**. It is the opening screen and works without MSFS.
@@ -21,9 +25,9 @@ Your library, settings notes, benchmarks and recovery records stay in AppData. S
 
 Steam-linked entries launch through Steam. Other entries launch the chosen executable; games that need launcher authentication should be opened from their usual launcher. Discovery never executes install scripts or manifest launch commands. Adding the same EXE again keeps the existing notes and tests; linking it to Steam updates its launcher association.
 
-![Performance Bottleneck Finder using illustrative test data](screenshots/v3.3-bottleneck-finder.png)
+![SkyTune game workspace with illustrative test data](screenshots/v3.4-game-workspace.png)
 
-Screenshot uses controlled test data. Actual game timings depend on the rendering path and driver.
+Screenshot uses controlled test data. Actual game measurements depend on the rendering path and driver.
 
 ## Compatibility
 

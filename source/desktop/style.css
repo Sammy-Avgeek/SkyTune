@@ -1120,3 +1120,30 @@ summary { cursor: pointer; }
 .bottleneck-method ul {padding-left:20px;}
 @media(max-width:1100px){.bottleneck-inputs{grid-template-columns:1fr 1fr}.bottleneck-inputs label:first-child{grid-column:1/-1}.bottleneck-meters{grid-template-columns:1fr 1fr}}
 @media(max-width:650px){.bottleneck-inputs{grid-template-columns:1fr}.bottleneck-result h3{font-size:23px}}
+/* Game workspace and first-run tour use SkyTune's existing navy and teal palette. */
+.game-pane-tabs {display:flex;flex-wrap:wrap;gap:6px;margin:18px 0;padding:6px;border:1px solid var(--border,#263a4a);border-radius:12px;background:#0c1825;}
+.game-pane-tabs button {flex:1 1 auto;border:0;border-radius:8px;padding:12px 14px;background:transparent;color:#a8bfd1;font:inherit;cursor:pointer;}
+.game-pane-tabs button[aria-selected=true] {background:#86dfce;color:#08111e;font-weight:700;}
+.game-pane-tabs button:focus-visible,.game-pane:focus-visible {outline:2px solid #86dfce;outline-offset:3px;}
+.game-pane[hidden] {display:none;}
+.game-workflow {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;border-top:1px solid #263a4a;margin-top:28px;padding-top:22px;}
+.game-workflow b {color:#86dfce;font-size:.9rem;}
+.game-workflow p,.game-recovery p {color:#a8bfd1;line-height:1.65;}
+.game-overview h3 {font-size:1.6rem;margin:10px 0;}
+.game-overview .game-metrics {margin:24px 0;}
+.game-recovery h4 {margin:30px 0 8px;}
+.games-tour-banner {display:flex;align-items:center;justify-content:space-between;gap:24px;border-left:3px solid #86dfce;margin-bottom:18px;}
+.games-tour-banner h2 {font-size:1.1rem;margin:6px 0;}
+.games-tour-banner p {margin:6px 0;color:#a8bfd1;}
+#product-tour {width:min(650px,calc(100vw - 40px));max-height:calc(100dvh - 44px);overflow:auto;padding:30px;border:1px solid #365064;border-radius:20px;background:#101f2e;color:#f5f3ed;box-shadow:0 28px 100px #0009;}
+#product-tour::backdrop {background:#040a12ba;backdrop-filter:blur(3px);}
+.tour-brand {display:flex;align-items:center;gap:12px;margin-bottom:30px;}
+.tour-brand div {display:grid;gap:4px;}.tour-brand strong {font-size:1.35rem;}.tour-brand span {color:#a8bfd1;font-size:.75rem;}.tour-brand button {margin-left:auto;}
+#tour-title {font-size:1.9rem;line-height:1.2;letter-spacing:-.04em;outline:none;}
+#tour-copy,#tour-points {line-height:1.7;color:#bcd0df;}#tour-points {padding-left:24px;margin:24px 0;}#tour-points li {padding-left:4px;margin:10px 0;}
+.tour-progress {display:flex;gap:7px;margin:28px 0;}.tour-progress span {height:4px;flex:1;background:#294052;border-radius:4px;}.tour-progress [aria-current] {background:#86dfce;}
+.cache-inventory {grid-column:2 / -1;min-width:0;margin:10px 0;color:#a8bfd1;font-size:.85rem;}
+.cache-inventory summary {cursor:pointer;color:#86dfce;padding:5px 0;}.cache-inventory ul {padding-left:20px;}.cache-inventory li {overflow-wrap:anywhere;margin:6px 0;}
+.update-experience {margin-top:20px;}.update-experience progress {width:100%;accent-color:#86dfce;}.update-recovery {padding:18px 22px;border:1px solid #365064;border-radius:12px;margin:18px 0;}.update-recovery h3 {margin-top:0;}.update-recovery li {margin:10px 0;line-height:1.6;color:#a8bfd1;}
+.welcome-settings {flex-wrap:wrap;gap:12px;}
+@media(max-width:900px) {.game-workflow {grid-template-columns:1fr;gap:10px;}.games-tour-banner {align-items:flex-start;flex-direction:column;}.game-pane-tabs button {padding:10px;font-size:.8rem;}#product-tour {padding:22px;}}

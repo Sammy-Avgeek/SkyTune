@@ -1,6 +1,6 @@
 # SkyTune — Compatibility and data
 
-Build version: 3.3.0
+Build version: 3.4.0
 
 ## Windows games
 

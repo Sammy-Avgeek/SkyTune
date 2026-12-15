@@ -59,6 +59,7 @@ async function renderGameDetail(reset = false) {
   const game = currentGame();
   el('game-detail').hidden = !game; el('game-empty').hidden = !!game;
   if (!game) return;
+  if (reset && typeof selectGamePane === 'function') selectGamePane('overview', false);
   el('game-name').textContent = game.name; el('game-edit-name').value = game.name;
   el('game-favourite').checked = game.favourite; el('game-notes').value = game.notes;
   el('game-source').textContent = (game.store || (game.steam_id ? 'Steam' : 'Windows')).toUpperCase() + ' / GAME PROFILE';
@@ -112,6 +113,7 @@ async function loadGameTests() {
   el('bottleneck-limiter').value = 'unknown';
   invalidateBottleneck();
   if (latest) await findBottleneck();
+  if (typeof renderGameOverview === 'function') renderGameOverview();
 }
 
 function invalidateBottleneck() {
@@ -285,9 +287,11 @@ el('bottleneck-export').onclick = () => perform(async () => {
   if (!result.cancelled) message('Bottleneck report exported.');
 });
 el('bottleneck-record').onclick = () => {
+  selectGamePane('tests', false);
   el('game-test-name').focus(); el('game-test-name').scrollIntoView({block: 'center', behavior: 'smooth'});
 };
 el('game-find-bottleneck').onclick = () => {
+  selectGamePane('tests', false);
   el('bottleneck-title').scrollIntoView({block: 'start', behavior: 'smooth'}); el('bottleneck-title').focus({preventScroll: true});
 };
 el('game-before').onchange = el('game-after').onchange = () => {el('game-comparison').hidden = true; refreshControls();};
